@@ -3,46 +3,81 @@ using UnityEngine.InputSystem;
 
 namespace Alcubierre.Cockpit
 {
+    public enum ShipExplorationMode
+    {
+        SeatedPilot,
+        FreeWalkInterior,
+        DisembarkedExterior
+    }
+
+    public enum ShipZone
+    {
+        Bridge = 0,
+        MidDeck = 1,
+        Engineering = 2,
+        Exterior = 3
+    }
+
     /// <summary>
-    /// Administrador maestro del ecosistema de Cabinas 3D (Cockpit POV).
-    /// Controla la instanciación de las 3 cabinas (Química, Antimateria, Warp),
-    /// la rotación suave de cabeza en primera persona (Mouselook), la actualización en tiempo real
-    /// de los indicadores de combustible y diales físicos, y la integración de la pantalla táctica.
+    /// Administrador maestro del ecosistema de Naves 3D (Interiores Multizona, Pantallas Diegéticas,
+    /// Movimiento Libre en Primera Persona y Desembarco / EVA Exterior).
     /// </summary>
     public class CockpitManager : MonoBehaviour
     {
-        [Header("Propulsión y Cabina Activa")]
+        [Header("Propulsión y Nave Activa")]
         public PropulsionMode activeMode = PropulsionMode.WarpDrive;
 
-        [Header("Contenedores de Cabinas")]
+        [Header("Contenedores de Naves 3D")]
         public ChemicalCockpit chemicalCockpit;
         public AntimatterCockpit antimatterCockpit;
         public WarpCockpit warpCockpit;
         public CockpitExteriorView exteriorView;
 
-        [Header("Control de Cámara POV en Primera Persona")]
+        [Header("Control de Cámara y Exploración en Primera Persona")]
         public Camera povCamera;
         public float mouseSensitivity = 2.0f;
-        public float pitchLimit = 50.0f;
+        public float pitchLimit = 55.0f;
         public float yawLimit = 75.0f;
         public bool isHeadLookActive = true;
 
-        private float currentPitch = 14.0f;
+        public ShipExplorationMode explorationMode = ShipExplorationMode.SeatedPilot;
+        public ShipZone currentZone = ShipZone.Bridge;
+
+        private float currentPitch = 10.0f;
         private float currentYaw = 0f;
-        public float targetRestingPitch = 14.0f;
-        private Vector3 baseCameraPosition = new Vector3(0f, 0.12f, 0.38f);
+        public float targetRestingPitch = 10.0f;
+
+        private static readonly Vector3 SeatedEyePos = new Vector3(0f, 0.24f, 0.36f);
+        private static readonly Vector3 DashboardFocusEyePos = new Vector3(0f, -0.02f, 0.88f);
+        private Vector3 baseCameraPosition = SeatedEyePos;
+        private Vector3 targetBaseCameraPosition = SeatedEyePos;
+
+        // Navegación por Clic (Click-to-Move)
+        private Vector3 clickMoveTarget;
+        private bool hasClickMoveTarget = false;
+        private GameObject clickTargetMarker;
+        private Vector2 leftClickDownPos;
+        private bool leftClickWasDragged = false;
+        private bool leftMouseTracking = false;
+
+        [Header("Efecto de Explosión / Sacudida Catastrófica")]
+        public bool isCatastropheShaking = false;
+        private float catastropheIntensity = 0f;
+
+        [Header("Dinámica Relativista de FOV y Óptica Observacional")]
+        public float targetFOV = 65.0f;
+
+        public bool IsDisembarked => explorationMode == ShipExplorationMode.DisembarkedExterior;
+        public bool IsFreeMoving => explorationMode != ShipExplorationMode.SeatedPilot;
 
         private void Awake()
         {
             if (povCamera == null) povCamera = Camera.main;
-
-            // Instanciar y construir las 3 cabinas procedurales
             BuildAllCockpits();
         }
 
         private void Start()
         {
-            // Activar la cabina según el modo inicial
             SetCockpitMode(activeMode);
 
             if (povCamera != null)
@@ -54,13 +89,6 @@ namespace Alcubierre.Cockpit
             }
         }
 
-        [Header("Efecto de Explosión / Sacudida Catastrófica")]
-        public bool isCatastropheShaking = false;
-        private float catastropheIntensity = 0f;
-
-        [Header("Dinámica Relativista de FOV y Óptica Observacional")]
-        public float targetFOV = 65.0f;
-
         private void Update()
         {
             if (povCamera != null)
@@ -69,7 +97,7 @@ namespace Alcubierre.Cockpit
                 {
                     povCamera.transform.SetParent(transform, false);
                     povCamera.transform.localPosition = baseCameraPosition;
-                    povCamera.transform.localRotation = Quaternion.Euler(targetRestingPitch, 0f, 0f);
+                    povCamera.transform.localRotation = Quaternion.Euler(currentPitch, currentYaw, 0f);
                 }
                 if (povCamera.orthographic)
                 {
@@ -80,19 +108,24 @@ namespace Alcubierre.Cockpit
                 }
                 else
                 {
-                    // Transición suave de campo de visión (FOV) según la óptica física activa
                     povCamera.fieldOfView = Mathf.Lerp(povCamera.fieldOfView, targetFOV, Time.deltaTime * 3.5f);
                 }
             }
 
-            HandleMouselook();
+            HandleMouselookAndWalk();
             UpdateCameraPosition();
         }
 
         private void UpdateCameraPosition()
         {
             if (povCamera == null) return;
-            Vector3 shake = exteriorView != null ? exteriorView.CurrentShakeOffset : Vector3.zero;
+            baseCameraPosition = Vector3.Lerp(baseCameraPosition, targetBaseCameraPosition, Time.deltaTime * 8.0f);
+
+            Vector3 shake = Vector3.zero;
+            if (explorationMode != ShipExplorationMode.DisembarkedExterior)
+            {
+                shake = exteriorView != null ? exteriorView.CurrentShakeOffset : Vector3.zero;
+            }
             if (isCatastropheShaking)
             {
                 shake += Random.insideUnitSphere * (0.09f * Mathf.Max(0.5f, catastropheIntensity));
@@ -108,17 +141,188 @@ namespace Alcubierre.Cockpit
 
         public void LookAtDashboard()
         {
-            targetRestingPitch = 30.0f;
+            if (explorationMode == ShipExplorationMode.DisembarkedExterior) BoardShip(false);
+            hasClickMoveTarget = false;
+            explorationMode = ShipExplorationMode.SeatedPilot;
+            currentZone = ShipZone.Bridge;
+            targetBaseCameraPosition = DashboardFocusEyePos;
+            targetRestingPitch = 13.5f;
         }
 
         public void LookForward()
         {
-            targetRestingPitch = 14.0f;
+            if (explorationMode == ShipExplorationMode.DisembarkedExterior) BoardShip(false);
+            hasClickMoveTarget = false;
+            explorationMode = ShipExplorationMode.SeatedPilot;
+            currentZone = ShipZone.Bridge;
+            targetBaseCameraPosition = SeatedEyePos;
+            targetRestingPitch = 10.0f;
+        }
+
+        public void ToggleMoveMode()
+        {
+            hasClickMoveTarget = false;
+            if (explorationMode == ShipExplorationMode.SeatedPilot)
+            {
+                explorationMode = ShipExplorationMode.FreeWalkInterior;
+                targetBaseCameraPosition = new Vector3(0f, 0.28f, -0.05f);
+                baseCameraPosition = targetBaseCameraPosition;
+                currentPitch = 6f;
+                currentYaw = 175f;
+            }
+            else if (explorationMode == ShipExplorationMode.FreeWalkInterior)
+            {
+                LookForward();
+                baseCameraPosition = SeatedEyePos;
+                currentYaw = 0f;
+                currentPitch = 10f;
+            }
+            else
+            {
+                BoardShip(true);
+            }
+        }
+
+        public void VisitZone(ShipZone zone)
+        {
+            hasClickMoveTarget = false;
+            if (zone == ShipZone.Exterior)
+            {
+                DisembarkShip();
+                return;
+            }
+
+            if (explorationMode == ShipExplorationMode.DisembarkedExterior)
+            {
+                BoardShip(zone != ShipZone.Bridge);
+            }
+
+            currentZone = zone;
+            switch (zone)
+            {
+                case ShipZone.Bridge:
+                    explorationMode = ShipExplorationMode.SeatedPilot;
+                    targetBaseCameraPosition = SeatedEyePos;
+                    baseCameraPosition = SeatedEyePos;
+                    targetRestingPitch = 10.0f;
+                    currentPitch = 10f;
+                    currentYaw = 0f;
+                    break;
+
+                case ShipZone.MidDeck:
+                    explorationMode = ShipExplorationMode.FreeWalkInterior;
+                    targetBaseCameraPosition = new Vector3(-0.28f, 0.28f, -2.55f);
+                    baseCameraPosition = targetBaseCameraPosition;
+                    currentPitch = 4f;
+                    currentYaw = 138f;
+                    break;
+
+                case ShipZone.Engineering:
+                    explorationMode = ShipExplorationMode.FreeWalkInterior;
+                    targetBaseCameraPosition = new Vector3(0.28f, 0.28f, -6.95f);
+                    baseCameraPosition = targetBaseCameraPosition;
+                    currentPitch = 4f;
+                    currentYaw = -152f;
+                    break;
+            }
+        }
+
+        private float lastDisembarkChangeTime = -10f;
+
+        public void ToggleDisembark()
+        {
+            if (Time.unscaledTime - lastDisembarkChangeTime < 0.25f) return;
+            lastDisembarkChangeTime = Time.unscaledTime;
+            if (explorationMode == ShipExplorationMode.DisembarkedExterior)
+            {
+                BoardShip(false);
+            }
+            else
+            {
+                DisembarkShip();
+            }
+        }
+
+        public void DisembarkShip()
+        {
+            hasClickMoveTarget = false;
+            explorationMode = ShipExplorationMode.DisembarkedExterior;
+            currentZone = ShipZone.Exterior;
+
+            ApplyShipExteriorState(true);
+            if (exteriorView != null) exteriorView.SetDisembarkedState(true);
+
+            Vector3 spawnPos;
+            if (activeMode == PropulsionMode.Chemical)
+            {
+                spawnPos = new Vector3(8.5f, 0.35f, -10.5f);
+                currentYaw = -36f;
+                currentPitch = 15f;
+            }
+            else if (activeMode == PropulsionMode.WarpDrive)
+            {
+                spawnPos = new Vector3(9.5f, 1.4f, -11.2f);
+                currentYaw = -36f;
+                currentPitch = 2f;
+            }
+            else
+            {
+                spawnPos = new Vector3(7.6f, 1.1f, -10.5f);
+                currentYaw = -34f;
+                currentPitch = 2f;
+            }
+            baseCameraPosition = spawnPos;
+            targetBaseCameraPosition = spawnPos;
+        }
+
+        public void BoardShip(bool keepWalking = false)
+        {
+            hasClickMoveTarget = false;
+            ApplyShipExteriorState(false);
+            if (exteriorView != null) exteriorView.SetDisembarkedState(false);
+
+            if (keepWalking)
+            {
+                explorationMode = ShipExplorationMode.FreeWalkInterior;
+                currentZone = ShipZone.Engineering;
+                targetBaseCameraPosition = new Vector3(0.35f, 0.28f, -7.85f);
+                baseCameraPosition = targetBaseCameraPosition;
+                currentYaw = -125f;
+                currentPitch = 4f;
+            }
+            else
+            {
+                VisitZone(ShipZone.Bridge);
+            }
+        }
+
+        private void ApplyShipExteriorState(bool showExterior)
+        {
+            if (chemicalCockpit != null) chemicalCockpit.SetExteriorViewMode(showExterior);
+            if (antimatterCockpit != null) antimatterCockpit.SetExteriorViewMode(showExterior);
+            if (warpCockpit != null) warpCockpit.SetExteriorViewMode(showExterior);
+        }
+
+        public string GetCurrentZoneDisplayName()
+        {
+            return currentZone switch
+            {
+                ShipZone.Bridge => "Puente de Mando",
+                ShipZone.MidDeck => activeMode == PropulsionMode.WarpDrive
+                    ? "Observatorio Cuántico"
+                    : (activeMode == PropulsionMode.Antimatter ? "Corredor Radiológico" : "Módulo Habitacional"),
+                ShipZone.Engineering => activeMode == PropulsionMode.WarpDrive
+                    ? "Anillos Casimir & Esclusa"
+                    : (activeMode == PropulsionMode.Antimatter ? "Reactor p-p̄ & Esclusa" : "Turbobombas & Esclusa"),
+                ShipZone.Exterior => (exteriorView != null && exteriorView.IsOnSolidGround())
+                    ? "Exterior (Superficie)"
+                    : "Exterior (Paseo EVA)",
+                _ => "Puente de Mando"
+            };
         }
 
         public void BuildAllCockpits()
         {
-            // 1. Construir Cabina Química
             if (chemicalCockpit == null)
             {
                 GameObject chemObj = new GameObject("Cockpit_Quimica");
@@ -127,7 +331,6 @@ namespace Alcubierre.Cockpit
                 chemicalCockpit.BuildCockpit();
             }
 
-            // 2. Construir Cabina de Antimateria
             if (antimatterCockpit == null)
             {
                 GameObject antiObj = new GameObject("Cockpit_Antimateria");
@@ -136,7 +339,6 @@ namespace Alcubierre.Cockpit
                 antimatterCockpit.BuildCockpit();
             }
 
-            // 3. Construir Cabina de Curvatura Warp
             if (warpCockpit == null)
             {
                 GameObject warpObj = new GameObject("Cockpit_Warp");
@@ -145,7 +347,6 @@ namespace Alcubierre.Cockpit
                 warpCockpit.BuildCockpit();
             }
 
-            // 4. Construir Vista Exterior y Campo Estelar Relativista
             if (exteriorView == null)
             {
                 GameObject extObj = new GameObject("Cockpit_ExteriorView");
@@ -154,7 +355,6 @@ namespace Alcubierre.Cockpit
                 exteriorView.Initialize(transform, povCamera);
             }
 
-            // 5. Luces Interiores de la Cabina (Garantiza visibilidad nítida de controles, mamparos y diales)
             GameObject keyLightObj = new GameObject("Cockpit_KeyLight");
             keyLightObj.transform.SetParent(transform, false);
             keyLightObj.transform.localPosition = new Vector3(0f, 2.5f, 0.5f);
@@ -164,7 +364,6 @@ namespace Alcubierre.Cockpit
             keyLight.color = new Color(1f, 0.98f, 0.95f);
             keyLight.intensity = 1.15f;
 
-            // Luz directa a la consola (Asegura iluminación nítida de diales, agujas y tanques)
             GameObject consoleKeyLightObj = new GameObject("Cockpit_ConsoleKeyLight");
             consoleKeyLightObj.transform.SetParent(transform, false);
             consoleKeyLightObj.transform.localPosition = new Vector3(0f, 1.8f, -0.1f);
@@ -174,23 +373,8 @@ namespace Alcubierre.Cockpit
             conKeyLight.color = new Color(0.96f, 0.98f, 1.0f);
             conKeyLight.intensity = 1.35f;
 
-            GameObject fillLightObj = new GameObject("Cockpit_DashboardFillLight");
-            fillLightObj.transform.SetParent(transform, false);
-            fillLightObj.transform.localPosition = new Vector3(0f, 0.35f, 1.15f);
-            Light fillLight = fillLightObj.AddComponent<Light>();
-            fillLight.type = LightType.Point;
-            fillLight.color = new Color(0.92f, 0.96f, 1.0f);
-            fillLight.range = 6.0f;
-            fillLight.intensity = 2.4f;
-
-            GameObject domeLightObj = new GameObject("Cockpit_OverheadDomeLight");
-            domeLightObj.transform.SetParent(transform, false);
-            domeLightObj.transform.localPosition = new Vector3(0f, 1.1f, 1.2f);
-            Light domeLight = domeLightObj.AddComponent<Light>();
-            domeLight.type = LightType.Point;
-            domeLight.color = new Color(0.95f, 0.95f, 1.0f);
-            domeLight.range = 6.0f;
-            domeLight.intensity = 2.0f;
+            ShipGeometryHelper.CreateZoneLight(transform, "Cockpit_DashboardFillLight", new Vector3(0f, 0.35f, 1.15f), new Color(0.92f, 0.96f, 1.0f), 2.2f, 6.0f);
+            ShipGeometryHelper.CreateZoneLight(transform, "Cockpit_OverheadDomeLight", new Vector3(0f, 1.1f, 1.2f), new Color(0.95f, 0.95f, 1.0f), 1.8f, 6.0f);
         }
 
         public void SetCockpitMode(PropulsionMode mode)
@@ -200,61 +384,296 @@ namespace Alcubierre.Cockpit
             if (chemicalCockpit != null) chemicalCockpit.gameObject.SetActive(mode == PropulsionMode.Chemical);
             if (antimatterCockpit != null) antimatterCockpit.gameObject.SetActive(mode == PropulsionMode.Antimatter);
             if (warpCockpit != null) warpCockpit.gameObject.SetActive(mode == PropulsionMode.WarpDrive);
+
+            ApplyShipExteriorState(explorationMode == ShipExplorationMode.DisembarkedExterior);
         }
 
-        private void HandleMouselook()
+        private void HandleMouselookAndWalk()
         {
             if (povCamera == null) return;
 
-            // Rotar cabeza con clic derecho sostenido o libre si se activa
             bool shouldRotate = false;
             Vector2 mouseDelta = Vector2.zero;
+            Vector2 mouseScreenPos = Vector2.zero;
+            bool leftDown = false;
+            bool leftHeld = false;
+            bool leftUp = false;
 
             if (Mouse.current != null)
             {
+                mouseScreenPos = Mouse.current.position.ReadValue();
+                mouseDelta = Mouse.current.delta.ReadValue() * 0.14f;
+                leftDown = Mouse.current.leftButton.wasPressedThisFrame;
+                leftHeld = Mouse.current.leftButton.isPressed;
+                leftUp = Mouse.current.leftButton.wasReleasedThisFrame;
                 shouldRotate = Mouse.current.rightButton.isPressed;
-                mouseDelta = Mouse.current.delta.ReadValue() * 0.12f;
             }
             else
             {
                 try
                 {
+                    mouseScreenPos = Input.mousePosition;
+                    leftDown = Input.GetMouseButtonDown(0);
+                    leftHeld = Input.GetMouseButton(0);
+                    leftUp = Input.GetMouseButtonUp(0);
                     shouldRotate = Input.GetMouseButton(1);
                     mouseDelta = new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y")) * 2.0f;
                 }
                 catch { }
             }
 
-            if (shouldRotate && mouseDelta.sqrMagnitude > 0.0001f)
+            // Diferenciar entre clic limpio (para desplazarse) vs arrastre con clic izquierdo (para girar la vista)
+            bool pointerOverHUD = IsPointerOverUIBars(mouseScreenPos);
+            if (leftDown && !pointerOverHUD)
             {
-                currentYaw += mouseDelta.x * mouseSensitivity;
-                currentPitch -= mouseDelta.y * mouseSensitivity;
-
-                currentYaw = Mathf.Clamp(currentYaw, -yawLimit, yawLimit);
-                currentPitch = Mathf.Clamp(currentPitch, -pitchLimit * 0.8f, pitchLimit);
-
-                povCamera.transform.localRotation = Quaternion.Euler(currentPitch, currentYaw, 0f);
+                leftClickDownPos = mouseScreenPos;
+                leftClickWasDragged = false;
+                leftMouseTracking = true;
             }
-            else if (!shouldRotate)
+            if (leftHeld && leftMouseTracking)
             {
-                // Retorno suave a la posición neutra activa (mirando al frente o inspeccionando consola)
-                currentYaw = Mathf.Lerp(currentYaw, 0f, Time.deltaTime * 3.5f);
-                currentPitch = Mathf.Lerp(currentPitch, targetRestingPitch, Time.deltaTime * 3.5f);
-                povCamera.transform.localRotation = Quaternion.Euler(currentPitch, currentYaw, 0f);
+                if (Vector2.Distance(mouseScreenPos, leftClickDownPos) > 6.5f)
+                {
+                    leftClickWasDragged = true;
+                    shouldRotate = true;
+                }
+            }
+            if (leftUp && leftMouseTracking)
+            {
+                leftMouseTracking = false;
+                if (!leftClickWasDragged && !pointerOverHUD)
+                {
+                    HandleClickNavigation(mouseScreenPos);
+                }
+            }
+
+            // Giro con Q/E cuando el jugador está moviéndose por la nave o en el exterior
+            float keyTurn = 0f;
+            if (Keyboard.current != null && explorationMode != ShipExplorationMode.SeatedPilot)
+            {
+                if (Keyboard.current.qKey.isPressed) keyTurn -= 1f;
+                if (Keyboard.current.eKey.isPressed) keyTurn += 1f;
+            }
+
+            if (explorationMode == ShipExplorationMode.SeatedPilot)
+            {
+                if (shouldRotate && mouseDelta.sqrMagnitude > 0.0001f)
+                {
+                    currentYaw = Mathf.Clamp(currentYaw + mouseDelta.x * mouseSensitivity, -yawLimit, yawLimit);
+                    currentPitch = Mathf.Clamp(currentPitch - mouseDelta.y * mouseSensitivity, -pitchLimit * 0.8f, pitchLimit);
+                }
+                else if (!shouldRotate)
+                {
+                    currentYaw = Mathf.Lerp(currentYaw, 0f, Time.deltaTime * 3.5f);
+                    currentPitch = Mathf.Lerp(currentPitch, targetRestingPitch, Time.deltaTime * 3.5f);
+                }
+            }
+            else
+            {
+                if (shouldRotate && mouseDelta.sqrMagnitude > 0.0001f)
+                {
+                    currentYaw += mouseDelta.x * mouseSensitivity;
+                    currentPitch = Mathf.Clamp(currentPitch - mouseDelta.y * mouseSensitivity, -75f, 75f);
+                }
+                if (Mathf.Abs(keyTurn) > 0.01f)
+                {
+                    currentYaw += keyTurn * 95f * Time.deltaTime;
+                }
+            }
+
+            povCamera.transform.localRotation = Quaternion.Euler(currentPitch, currentYaw, 0f);
+
+            if (explorationMode != ShipExplorationMode.SeatedPilot)
+            {
+                HandleWalkInput();
+            }
+            UpdateClickTargetMarker();
+        }
+
+        private static bool IsPointerOverUIBars(Vector2 screenPos)
+        {
+            if (Screen.height <= 0) return false;
+            float normY = screenPos.y / Screen.height;
+            // Evitar clicks sobre barra superior (tasa temporal/alertas) o dock inferior de nave
+            return (normY < 0.145f || normY > 0.935f);
+        }
+
+        private void HandleClickNavigation(Vector2 mouseScreenPos)
+        {
+            if (povCamera == null) return;
+            Ray ray = povCamera.ScreenPointToRay(mouseScreenPos);
+            if (!Physics.Raycast(ray, out RaycastHit hit, 55f, ~0, QueryTriggerInteraction.Collide))
+            {
+                return;
+            }
+
+            ShipClickZoneTarget target = hit.collider.GetComponent<ShipClickZoneTarget>() ?? hit.collider.GetComponentInParent<ShipClickZoneTarget>();
+            if (target == null) return;
+
+            switch (target.action)
+            {
+                case ShipClickAction.VisitZone:
+                    VisitZone((ShipZone)Mathf.Clamp(target.targetZoneIndex, 0, 3));
+                    return;
+
+                case ShipClickAction.ToggleDisembark:
+                    ToggleDisembark();
+                    return;
+
+                case ShipClickAction.SeatPilot:
+                    VisitZone(ShipZone.Bridge);
+                    return;
+
+                case ShipClickAction.FocusConsole:
+                    LookAtDashboard();
+                    return;
+
+                case ShipClickAction.MoveToPoint:
+                    if (explorationMode == ShipExplorationMode.SeatedPilot)
+                    {
+                        explorationMode = ShipExplorationMode.FreeWalkInterior;
+                    }
+                    Vector3 localHit = transform.InverseTransformPoint(hit.point);
+                    localHit = ClampPositionForActiveShip(localHit);
+                    clickMoveTarget = localHit;
+                    hasClickMoveTarget = true;
+                    break;
             }
         }
 
-        public void SetTargetDestination(string name, Color color)
+        private Vector3 ClampPositionForActiveShip(Vector3 candidate)
+        {
+            if (explorationMode == ShipExplorationMode.FreeWalkInterior)
+            {
+                candidate.z = Mathf.Clamp(candidate.z, -9.2f, 0.85f);
+                bool inDoorway = (Mathf.Abs(candidate.z - (-0.35f)) < 0.36f) || (Mathf.Abs(candidate.z - (-5.75f)) < 0.36f);
+                float roomMaxX = activeMode == PropulsionMode.WarpDrive ? 1.85f : (activeMode == PropulsionMode.Antimatter ? 0.72f : 0.90f);
+                float doorMaxX = activeMode == PropulsionMode.WarpDrive ? 0.85f : (activeMode == PropulsionMode.Antimatter ? 0.36f : 0.42f);
+                float maxX = inDoorway ? doorMaxX : roomMaxX;
+                candidate.x = Mathf.Clamp(candidate.x, -maxX, maxX);
+                candidate.y = 0.28f;
+            }
+            else if (explorationMode == ShipExplorationMode.DisembarkedExterior)
+            {
+                bool onGround = exteriorView != null && exteriorView.IsOnSolidGround();
+                candidate.y = onGround ? 0.35f : Mathf.Clamp(candidate.y, -10f, 14f);
+                Vector2 flat = new Vector2(candidate.x, candidate.z + 2.5f);
+                if (flat.magnitude > 24f)
+                {
+                    flat = flat.normalized * 24f;
+                    candidate.x = flat.x;
+                    candidate.z = flat.y - 2.5f;
+                }
+            }
+            return candidate;
+        }
+
+        private void UpdateClickTargetMarker()
+        {
+            if (!hasClickMoveTarget)
+            {
+                if (clickTargetMarker != null && clickTargetMarker.activeSelf) clickTargetMarker.SetActive(false);
+                return;
+            }
+            if (clickTargetMarker == null)
+            {
+                clickTargetMarker = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "ClickNav_Ring", transform, Vector3.zero, new Vector3(0.45f, 0.015f, 0.45f), CockpitMaterialPalette.MatCasimirWarpCore);
+            }
+            clickTargetMarker.SetActive(true);
+            clickTargetMarker.transform.localPosition = new Vector3(clickMoveTarget.x, explorationMode == ShipExplorationMode.FreeWalkInterior ? -0.96f : -1.52f, clickMoveTarget.z);
+        }
+
+        private void HandleWalkInput()
+        {
+            float moveX = 0f;
+            float moveZ = 0f;
+            float moveY = 0f;
+
+            if (Keyboard.current != null)
+            {
+                if (Keyboard.current.wKey.isPressed || Keyboard.current.upArrowKey.isPressed) moveZ += 1f;
+                if (Keyboard.current.sKey.isPressed || Keyboard.current.downArrowKey.isPressed) moveZ -= 1f;
+                if (Keyboard.current.aKey.isPressed || Keyboard.current.leftArrowKey.isPressed) moveX -= 1f;
+                if (Keyboard.current.dKey.isPressed || Keyboard.current.rightArrowKey.isPressed) moveX += 1f;
+                if (Keyboard.current.tKey.isPressed || Keyboard.current.pageUpKey.isPressed) moveY += 1f;
+                if (Keyboard.current.gKey.isPressed || Keyboard.current.pageDownKey.isPressed) moveY -= 1f;
+            }
+            else
+            {
+                try
+                {
+                    moveX = Input.GetAxisRaw("Horizontal");
+                    moveZ = Input.GetAxisRaw("Vertical");
+                }
+                catch { }
+            }
+
+            bool hasKeyWalk = Mathf.Abs(moveX) >= 0.01f || Mathf.Abs(moveZ) >= 0.01f || Mathf.Abs(moveY) >= 0.01f;
+            if (hasKeyWalk)
+            {
+                hasClickMoveTarget = false;
+            }
+
+            Vector3 next = targetBaseCameraPosition;
+            if (hasKeyWalk)
+            {
+                Quaternion yawRot = Quaternion.Euler(0f, currentYaw, 0f);
+                Vector3 forward = yawRot * Vector3.forward;
+                Vector3 right = yawRot * Vector3.right;
+                Vector3 inputDir = (forward * moveZ + right * moveX);
+                if (inputDir.sqrMagnitude > 1f) inputDir.Normalize();
+
+                float speed = (explorationMode == ShipExplorationMode.DisembarkedExterior) ? 6.5f : 3.2f;
+                next += inputDir * (speed * Time.deltaTime);
+                if (explorationMode == ShipExplorationMode.DisembarkedExterior && !(exteriorView != null && exteriorView.IsOnSolidGround()))
+                {
+                    next.y += moveY * speed * Time.deltaTime;
+                }
+            }
+            else if (hasClickMoveTarget)
+            {
+                float speed = (explorationMode == ShipExplorationMode.DisembarkedExterior) ? 6.8f : 3.6f;
+                next = Vector3.MoveTowards(targetBaseCameraPosition, clickMoveTarget, speed * Time.deltaTime);
+                if (Vector3.Distance(next, clickMoveTarget) < 0.08f)
+                {
+                    next = clickMoveTarget;
+                    hasClickMoveTarget = false;
+                }
+            }
+            else
+            {
+                return;
+            }
+
+            next = ClampPositionForActiveShip(next);
+
+            if (explorationMode == ShipExplorationMode.DisembarkedExterior)
+            {
+                if (Mathf.Abs(next.x) < 1.9f && next.z > -7.5f && next.z < 3.5f && next.y < 2.8f && next.y > -1.5f)
+                {
+                    next = targetBaseCameraPosition;
+                    hasClickMoveTarget = false;
+                }
+            }
+            else if (explorationMode == ShipExplorationMode.FreeWalkInterior)
+            {
+                if (next.z > -0.35f) currentZone = ShipZone.Bridge;
+                else if (next.z > -5.75f) currentZone = ShipZone.MidDeck;
+                else currentZone = ShipZone.Engineering;
+            }
+
+            targetBaseCameraPosition = next;
+            baseCameraPosition = next;
+        }
+
+        public void SetTargetDestination(string name, Color color, bool canLand = true)
         {
             if (exteriorView != null)
             {
-                exteriorView.SetTargetDestination(name, color);
+                exteriorView.SetTargetDestination(name, color, canLand);
             }
         }
 
-        /// <summary>
-        /// Configura la cámara principal para la vista en primera persona dentro de la cabina 3D.
-        /// </summary>
         public void EnableCockpitPOV()
         {
             gameObject.SetActive(true);
@@ -264,7 +683,7 @@ namespace Alcubierre.Cockpit
             {
                 povCamera.transform.SetParent(transform, false);
                 povCamera.transform.localPosition = baseCameraPosition;
-                povCamera.transform.localRotation = Quaternion.Euler(targetRestingPitch, 0f, 0f);
+                povCamera.transform.localRotation = Quaternion.Euler(currentPitch, currentYaw, 0f);
                 povCamera.orthographic = false;
                 povCamera.fieldOfView = 65.0f;
                 povCamera.nearClipPlane = 0.02f;
@@ -272,9 +691,6 @@ namespace Alcubierre.Cockpit
             }
         }
 
-        /// <summary>
-        /// Desvincula la cámara al cambiar a la vista de Mapa Táctico 2D.
-        /// </summary>
         public void DisableCockpitPOV()
         {
             RenderSettings.ambientLight = Color.white;
@@ -292,29 +708,22 @@ namespace Alcubierre.Cockpit
             gameObject.SetActive(false);
         }
 
-        /// <summary>
-        /// Actualiza los instrumentos, diales y animación de combustibles en tiempo real en la cabina activa.
-        /// </summary>
-        public void UpdateActiveCockpitTelemetry(float fuelRatio, float flightProgress, float currentVelocityKms, float feltGForce, float velocityFractionC, 
-                                                double radiationDose_mSv, bool isFlying, bool isWarning, bool isCritical)
+        public void UpdateActiveCockpitTelemetry(in ShipTelemetrySnapshot snapshot, bool isWarning, bool isCritical)
         {
-            // 1. Modulación de FOV según la física observacional activa
-            if (isFlying)
+            // Modulación de FOV según la física observacional activa (sólo dentro de cabina)
+            if (snapshot.isFlying && explorationMode != ShipExplorationMode.DisembarkedExterior)
             {
                 if (activeMode == PropulsionMode.WarpDrive)
                 {
-                    // Lente Gravitatoria / Contracción Métrica Alcubierre: FOV ampliado y estirado a los lados (78°)
-                    targetFOV = Mathf.Lerp(65.0f, 78.0f, Mathf.Clamp01(flightProgress * 1.8f));
+                    targetFOV = Mathf.Lerp(65.0f, 78.0f, Mathf.Clamp01(snapshot.flightProgress * 1.8f));
                 }
                 else if (activeMode == PropulsionMode.Antimatter)
                 {
-                    // Aberración Óptica Relativista (Headlight Beaming): estrellas convergen al centro (57°)
-                    float beta = Mathf.Clamp01(velocityFractionC);
+                    float beta = Mathf.Clamp01((float)snapshot.velocityFractionC);
                     targetFOV = Mathf.Lerp(65.0f, 55.0f, beta);
                 }
                 else
                 {
-                    // Cohete Químico: Ángulo de visión humano estándar fijo
                     targetFOV = 65.0f;
                 }
             }
@@ -325,7 +734,7 @@ namespace Alcubierre.Cockpit
 
             if (exteriorView != null)
             {
-                exteriorView.UpdateFlightTelemetry(isFlying, flightProgress, velocityFractionC, feltGForce, activeMode);
+                exteriorView.UpdateFlightTelemetry(snapshot.isFlying, snapshot.flightProgress, snapshot.velocityFractionC, snapshot.feltGForce, activeMode, snapshot.courseDeviationDeg, snapshot.pitchDeviationDeg);
             }
 
             switch (activeMode)
@@ -333,21 +742,24 @@ namespace Alcubierre.Cockpit
                 case PropulsionMode.Chemical:
                     if (chemicalCockpit != null && chemicalCockpit.gameObject.activeSelf)
                     {
-                        chemicalCockpit.UpdateTelemetryVisuals(fuelRatio, currentVelocityKms, feltGForce, isWarning, isCritical);
+                        chemicalCockpit.UpdateTelemetryVisuals(snapshot.fuelFraction, (float)snapshot.currentVelocityKms, (float)snapshot.feltGForce, isWarning, isCritical);
+                        chemicalCockpit.UpdateDiegeticTelemetry(snapshot);
                     }
                     break;
 
                 case PropulsionMode.Antimatter:
                     if (antimatterCockpit != null && antimatterCockpit.gameObject.activeSelf)
                     {
-                        antimatterCockpit.UpdateTelemetryVisuals(fuelRatio, velocityFractionC, feltGForce, radiationDose_mSv, isWarning, isCritical);
+                        antimatterCockpit.UpdateTelemetryVisuals(snapshot.fuelFraction, (float)snapshot.velocityFractionC, (float)snapshot.feltGForce, snapshot.radiationDose_mSv, isWarning, isCritical);
+                        antimatterCockpit.UpdateDiegeticTelemetry(snapshot);
                     }
                     break;
 
                 case PropulsionMode.WarpDrive:
                     if (warpCockpit != null && warpCockpit.gameObject.activeSelf)
                     {
-                        warpCockpit.UpdateTelemetryVisuals((float)velocityFractionC, isFlying, isWarning, isCritical);
+                        warpCockpit.UpdateTelemetryVisuals((float)snapshot.velocityFractionC, snapshot.isFlying, isWarning, isCritical);
+                        warpCockpit.UpdateDiegeticTelemetry(snapshot);
                     }
                     break;
             }

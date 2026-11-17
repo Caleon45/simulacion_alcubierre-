@@ -17,6 +17,15 @@ namespace Alcubierre.Cockpit
         public static Material MatPearlTitanium { get; private set; }     // Warp: Titanio satinado blanco perla futurista
         public static Material MatConsoleDark { get; private set; }       // Salpicadero y consolas interiores
         public static Material MatInteriorAccent { get; private set; }    // Molduras y soportes mecánicos
+        public static Material MatDarkMetal { get; private set; }         // Estructuras pesadas, vigas y tren de aterrizaje
+        public static Material MatHeatshieldBlack { get; private set; }   // Losetas térmicas TPS carbono-carbono
+        public static Material MatHazardAmber { get; private set; }       // Marcos de esclusa y señalización
+        public static Material MatWaterShield { get; private set; }       // Blindaje hidráulico antirradiación
+        public static Material MatRadiatorGlow { get; private set; }      // Radiadores térmicos incandescentes (Valkyrie)
+        public static Material MatThrusterGlow { get; private set; }      // Brillo de toberas y propulsores
+        public static Material MatGroundPad { get; private set; }         // Plataforma de aterrizaje y terreno
+        public static Material MatScreenBlack { get; private set; }       // Marco y fondo negro antirreflejo de monitores
+        public static Material MatLaunchGantry { get; private set; }      // Torre de lanzamiento vertical (Química)
 
         // Cristales de Parabrisas
         public static Material MatReinforcedGlass { get; private set; }   // Química: Cristal multicapa transparente
@@ -61,6 +70,15 @@ namespace Alcubierre.Cockpit
             // 4. Consola y salpicadero (Gris carbón balanceado)
             MatConsoleDark = CreatePBRMaterial(new Color(0.22f, 0.24f, 0.27f), 0.15f, 0.35f);
             MatInteriorAccent = CreatePBRMaterial(new Color(0.38f, 0.42f, 0.46f), 0.40f, 0.45f);
+            MatDarkMetal = CreatePBRMaterial(new Color(0.14f, 0.16f, 0.19f), 0.70f, 0.45f);
+            MatHeatshieldBlack = CreatePBRMaterial(new Color(0.08f, 0.08f, 0.10f), 0.10f, 0.20f);
+            MatHazardAmber = CreatePBRMaterial(new Color(0.95f, 0.65f, 0.10f), 0.20f, 0.50f);
+            MatWaterShield = CreateGlassMaterial(new Color(0.15f, 0.65f, 0.95f, 0.35f));
+            MatRadiatorGlow = CreateEmissiveMaterial(new Color(1.0f, 0.38f, 0.08f), 1.8f);
+            MatThrusterGlow = CreateEmissiveMaterial(new Color(0.35f, 0.78f, 1.0f), 2.2f);
+            MatGroundPad = CreatePBRMaterial(new Color(0.32f, 0.34f, 0.36f), 0.05f, 0.20f);
+            MatScreenBlack = CreatePBRMaterial(new Color(0.02f, 0.03f, 0.05f), 0.05f, 0.12f);
+            MatLaunchGantry = CreatePBRMaterial(new Color(0.72f, 0.25f, 0.14f), 0.45f, 0.35f);
 
             // 5. Cristales de Parabrisas
             MatReinforcedGlass = CreateGlassMaterial(new Color(0.85f, 0.95f, 1.0f, 0.20f));

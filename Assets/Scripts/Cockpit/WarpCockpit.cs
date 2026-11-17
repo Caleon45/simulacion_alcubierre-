@@ -3,10 +3,11 @@ using UnityEngine;
 namespace Alcubierre.Cockpit
 {
     /// <summary>
-    /// Modelado 3D procedural de la Cabina de Curvatura Warp (Orientación Horizontal / Plataforma Inercial Cero-G).
-    /// Inspirada en el diseño de la IXS Enterprise (Dr. Harold White / Mark Rademaker) con aleación de titanio blanco perla,
-    /// ventanal panorámico semicircular continuo, resonador central de energía exótica (Efecto Casimir Dinámico)
-    /// y monitor inercial fijado permanentemente en 0.00g (caída libre geodésica pura).
+    /// Modelado 3D procedural completo de la Nave de Curvatura Alcubierre (IXS Enterprise):
+    /// - Arquitectura ESPACIOSA Y PANORÁMICA (~4.6m de ancho x 2.7m de altura):
+    ///   Puente Panorámico Cero-G circular, Amplio Observatorio Cuántico y Gran Salón de Anillos Casimir + Esclusa EVA.
+    /// - 4 pantallas negras diegéticas sin obstrucciones (Nav, Resonador Casimir, Supervivencia y Sonar Táctico 2D).
+    /// - Modelo exterior 3D completo SUSPENDIDO EN ÓRBITA ESPACIAL (sin patas terrestres ni aterrizaje en suelo).
     /// </summary>
     public class WarpCockpit : MonoBehaviour
     {
@@ -17,137 +18,257 @@ namespace Alcubierre.Cockpit
         public Transform navScreenMesh;
         public Transform gZeroDialMesh;
 
+        [Header("Módulos Interior / Exterior y Pantallas Integradas")]
+        public GameObject interiorRoot;
+        public GameObject exteriorRoot;
+        public CockpitDiegeticUI diegeticUI;
+
         private Vector3 initialResonatorScale;
+        private Transform obsHoloBubble;
+        private Transform aftCasimirRingInner;
+        private Transform aftCasimirRingOuter;
+        private Transform aftCasimirSphere;
+        private Transform exteriorForwardRing;
+        private Transform exteriorAftRing;
 
         public void BuildCockpit()
         {
-            gameObject.name = "Cockpit_Alcubierre_Warp";
+            gameObject.name = "Cockpit_Alcubierre_IXS_Enterprise";
             CockpitMaterialPalette.InitializePalette();
 
+            interiorRoot = new GameObject("Warp_Interior_Root");
+            interiorRoot.transform.SetParent(transform, false);
+
+            exteriorRoot = new GameObject("Warp_Exterior_Root");
+            exteriorRoot.transform.SetParent(transform, false);
+
+            BuildInteriorZones(interiorRoot.transform);
+            BuildExteriorShip(exteriorRoot.transform);
+            BuildDiegeticDisplays(interiorRoot.transform);
+
+            SetExteriorViewMode(false);
+        }
+
+        private void BuildInteriorZones(Transform root)
+        {
             Material matHull = CockpitMaterialPalette.MatPearlTitanium;
             Material matConsole = CockpitMaterialPalette.MatConsoleDark;
             Material matAccent = CockpitMaterialPalette.MatInteriorAccent;
-            Material matGlass = CockpitMaterialPalette.MatPanoramicGlass; // Cristal antirreflectante ultra-claro
+            Material matGlass = CockpitMaterialPalette.MatPanoramicGlass;
             Material matWarpCore = CockpitMaterialPalette.MatCasimirWarpCore;
+            Material matScreen = CockpitMaterialPalette.MatScreenBlack;
 
-            // 1. Mamparos Curvos y Plataforma Inercial (Estilo Futurista Ergonómico NASA)
-            // Suelo circular / elíptico con anillo de resonancia cuántica
-            CreatePrimitive(PrimitiveType.Cylinder, "Floor_Platform", transform, new Vector3(0f, -1.05f, 1.35f), new Vector3(3.2f, 0.12f, 3.2f), matAccent);
-            CreatePrimitive(PrimitiveType.Cylinder, "Floor_QuantumResonanceRing", transform, new Vector3(0f, -0.98f, 1.35f), new Vector3(2.8f, 0.02f, 2.8f), matWarpCore);
+            // =====================================================================
+            // ZONA 1: PUENTE PANORÁMICO ESPACIOSO CERO-G (Ancho ~4.6m, Z = -0.35 a +2.90)
+            // =====================================================================
+            GameObject bridgeFloor = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "Floor_Platform", root, new Vector3(0f, -1.10f, 1.35f), new Vector3(4.6f, 0.12f, 3.8f), matHull);
+            ShipGeometryHelper.MakeClickable(bridgeFloor, ShipClickAction.MoveToPoint, 0, "Caminar por Puente Panorámico");
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "Floor_QuantumResonanceRing", root, new Vector3(0f, -1.03f, 1.35f), new Vector3(3.8f, 0.02f, 3.2f), matWarpCore);
 
-            // Mamparo trasero curvado con molduras perla
-            CreatePrimitive(PrimitiveType.Cylinder, "RearCurvedWall", transform, new Vector3(0f, 0.4f, -0.4f), new Vector3(3.3f, 1.25f, 1.5f), matHull);
+            // Gran mamparo abierto (portal amplio 2.1m) hacia Observatorio Cuántico
+            ShipGeometryHelper.CreateArchBulkhead(root, "Bulkhead_BridgeToObs", -0.35f, 4.6f, 2.0f, -1.05f, 1.62f, 0.16f, matHull, matWarpCore);
+            ShipGeometryHelper.CreateClickablePortal(root, "Portal_To_MidDeck", new Vector3(0f, 0.15f, -0.35f), new Vector3(1.9f, 2.1f, 0.35f), ShipClickAction.VisitZone, 1, "Ir a Observatorio Cuántico");
 
-            // Pilares de arco aerodinámicos tridimensionales
-            CreatePrimitive(PrimitiveType.Cube, "LeftArchPillar", transform, new Vector3(-1.6f, 0.35f, 1.4f), new Vector3(0.18f, 2.4f, 2.4f), matHull);
-            CreatePrimitive(PrimitiveType.Cube, "RightArchPillar", transform, new Vector3(1.6f, 0.35f, 1.4f), new Vector3(0.18f, 2.4f, 2.4f), matHull);
-            CreatePrimitive(PrimitiveType.Cube, "LeftRib_Inner", transform, new Vector3(-1.45f, 0.4f, 1.4f), new Vector3(0.10f, 2.2f, 0.16f), matAccent);
-            CreatePrimitive(PrimitiveType.Cube, "RightRib_Inner", transform, new Vector3(1.45f, 0.4f, 1.4f), new Vector3(0.10f, 2.2f, 0.16f), matAccent);
+            // Pilares espaciados a 2.25m para sensación de amplitud total
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "LeftArchPillar", root, new Vector3(-2.25f, 0.35f, 1.35f), new Vector3(0.18f, 2.75f, 3.2f), matHull);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "RightArchPillar", root, new Vector3(2.25f, 0.35f, 1.35f), new Vector3(0.18f, 2.75f, 3.2f), matHull);
 
-            // Techo de cúpula abierta con halo superior
-            GameObject roof = CreatePrimitive(PrimitiveType.Cylinder, "Roof_Dome", transform, new Vector3(0f, 1.4f, 1.35f), new Vector3(3.1f, 0.08f, 3.1f), matHull);
-            roof.transform.localRotation = Quaternion.Euler(5f, 0f, 0f);
-            CreatePrimitive(PrimitiveType.Cylinder, "Roof_QuantumHalo", transform, new Vector3(0f, 1.34f, 1.35f), new Vector3(2.2f, 0.02f, 2.2f), matWarpCore).transform.localRotation = Quaternion.Euler(5f, 0f, 0f);
+            GameObject roof = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "Roof_Dome", root, new Vector3(0f, 1.65f, 1.35f), new Vector3(4.5f, 0.10f, 3.8f), matHull);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "Roof_QuantumHalo", root, new Vector3(0f, 1.58f, 1.35f), new Vector3(3.0f, 0.02f, 2.6f), matWarpCore);
 
-            // 2. Ventanal Panorámico Semicircular Continuo (Máxima Visibilidad de Curvatura sin cristales opacos)
-            // Marco inferior curvo
-            CreatePrimitive(PrimitiveType.Cylinder, "Canopy_BaseRing", transform, new Vector3(0f, -0.42f, 2.5f), new Vector3(2.8f, 0.12f, 1.2f), matHull);
-            // Marco superior curvo
-            CreatePrimitive(PrimitiveType.Cylinder, "Canopy_TopRing", transform, new Vector3(0f, 1.15f, 2.4f), new Vector3(2.7f, 0.12f, 1.1f), matHull);
+            // Ventanal Panorámico Gigante totalmente abierto (sin poste central bloqueando vista)
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "Canopy_BaseRing", root, new Vector3(0f, -0.45f, 2.65f), new Vector3(4.2f, 0.10f, 1.4f), matHull);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "Canopy_TopRing", root, new Vector3(0f, 1.42f, 2.50f), new Vector3(4.1f, 0.10f, 1.3f), matHull);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Canopy_Rib_Left", root, new Vector3(-1.45f, 0.50f, 2.65f), new Vector3(0.08f, 1.8f, 0.10f), matHull).transform.localRotation = Quaternion.Euler(-12f, 18f, 0f);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Canopy_Rib_Right", root, new Vector3(1.45f, 0.50f, 2.65f), new Vector3(0.08f, 1.8f, 0.10f), matHull).transform.localRotation = Quaternion.Euler(-12f, -18f, 0f);
 
-            // Arcos de refuerzo del dosel panorámico
-            CreatePrimitive(PrimitiveType.Cube, "Canopy_Rib_Left", transform, new Vector3(-0.85f, 0.40f, 2.55f), new Vector3(0.08f, 1.4f, 0.10f), matHull).transform.localRotation = Quaternion.Euler(-14f, 15f, 0f);
-            CreatePrimitive(PrimitiveType.Cube, "Canopy_Rib_Right", transform, new Vector3(0.85f, 0.40f, 2.55f), new Vector3(0.08f, 1.4f, 0.10f), matHull).transform.localRotation = Quaternion.Euler(-14f, -15f, 0f);
+            // Consola Flotante BAJA de Timón (Y = -0.74 -> tope en -0.52) con 4 Pantallas Negras flotantes claras
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "FloatingConsole_Base", root, new Vector3(0f, -0.74f, 1.68f), new Vector3(2.8f, 0.42f, 0.90f), matConsole);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "FrontLowerBulkhead", root, new Vector3(0f, -0.92f, 2.15f), new Vector3(4.2f, 0.45f, 0.14f), matHull);
 
-            // Mamparo inferior frontal (cierra el hueco debajo de la consola hacia la plataforma)
-            CreatePrimitive(PrimitiveType.Cube, "FrontLowerBulkhead", transform, new Vector3(0f, -0.80f, 1.85f), new Vector3(2.6f, 0.60f, 0.15f), matHull);
-
-            // 3. Consola Central Flotante y Holográfica
-            GameObject consoleBase = CreatePrimitive(PrimitiveType.Cube, "FloatingConsole_Base", transform, new Vector3(0f, -0.55f, 1.6f), new Vector3(2.4f, 0.45f, 0.85f), matConsole);
-            consoleBase.transform.localRotation = Quaternion.Euler(15f, 0f, 0f);
-
-            // Pantalla Holográfica Central de Navegación Táctica
-            GameObject navScreen = CreatePrimitive(PrimitiveType.Cube, "NavScreen_Display", transform, new Vector3(0f, -0.28f, 1.72f), new Vector3(1.15f, 0.65f, 0.04f), CockpitMaterialPalette.MatScreenEmissive);
-            navScreen.transform.localRotation = Quaternion.Euler(15f, 0f, 0f);
+            GameObject navBezel = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "NavScreen_Bezel", root, new Vector3(-0.30f, -0.22f, 1.60f), new Vector3(0.80f, 0.46f, 0.04f), matConsole);
+            navBezel.transform.localRotation = Quaternion.Euler(14f, 4f, 0f);
+            GameObject navScreen = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "NavScreen_Display", root, new Vector3(-0.30f, -0.22f, 1.59f), new Vector3(0.76f, 0.43f, 0.02f), matScreen);
+            navScreen.transform.localRotation = Quaternion.Euler(14f, 4f, 0f);
+            ShipGeometryHelper.MakeClickable(navScreen, ShipClickAction.FocusConsole, 0, "Enfocar Navegación Alcubierre");
             navScreenMesh = navScreen.transform;
 
-            // 4. Resonador de Energía Exótica (Efecto Casimir Dinámico - rho < 0 en la consola izquierda)
-            // Pedestal toroidal flotante en consola izquierda
-            GameObject coreStand = CreatePrimitive(PrimitiveType.Cylinder, "CasimirStand", transform, new Vector3(-0.95f, -0.55f, 1.50f), new Vector3(0.42f, 0.20f, 0.42f), matConsole);
+            GameObject radarBezel = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "RadarScreen_Bezel", root, new Vector3(0.36f, -0.22f, 1.60f), new Vector3(0.44f, 0.42f, 0.04f), matConsole);
+            radarBezel.transform.localRotation = Quaternion.Euler(14f, -6f, 0f);
+            GameObject radarScreen = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "RadarScreen_Backing", root, new Vector3(0.36f, -0.22f, 1.59f), new Vector3(0.41f, 0.39f, 0.02f), matScreen);
+            radarScreen.transform.localRotation = Quaternion.Euler(14f, -6f, 0f);
+            ShipGeometryHelper.MakeClickable(radarScreen, ShipClickAction.FocusConsole, 0, "Enfocar Sonar 2D");
 
-            // Anillo exterior de resonancia armónica
-            CreatePrimitive(PrimitiveType.Cylinder, "ResonatorRing_Outer", coreStand.transform, new Vector3(0f, 0.95f, 0f), new Vector3(0.75f, 0.08f, 0.75f), matHull);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "LeftConsole_Backing", root, new Vector3(-1.02f, -0.24f, 1.42f), new Vector3(0.48f, 0.34f, 0.03f), matScreen).transform.localRotation = Quaternion.Euler(15f, 22f, 0f);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "RightConsole_Backing", root, new Vector3(1.02f, -0.24f, 1.42f), new Vector3(0.48f, 0.34f, 0.03f), matScreen).transform.localRotation = Quaternion.Euler(15f, -22f, 0f);
 
-            // Núcleo Esférico de Energía Exótica (Flotando y emitiendo luz cian)
-            GameObject coreSphere = CreatePrimitive(PrimitiveType.Sphere, "Casimir_Energy_Core", coreStand.transform, new Vector3(0f, 0.95f, 0f), new Vector3(0.38f, 0.38f, 0.38f), matWarpCore);
+            // Resonador Casimir decorativo en ala izquierda espaciosa
+            GameObject coreStand = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "CasimirStand", root, new Vector3(-1.62f, -0.72f, 1.45f), new Vector3(0.42f, 0.25f, 0.42f), matConsole);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "ResonatorRing_Outer", coreStand.transform, new Vector3(0f, 1.1f, 0f), new Vector3(0.85f, 0.08f, 0.85f), matHull);
+            GameObject coreSphere = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Sphere, "Casimir_Energy_Core", coreStand.transform, new Vector3(0f, 1.1f, 0f), new Vector3(0.40f, 0.40f, 0.40f), matWarpCore);
             casimirResonatorCore = coreSphere.transform;
             initialResonatorScale = casimirResonatorCore.localScale;
+            warpCoreLight = ShipGeometryHelper.CreateZoneLight(coreSphere.transform, "WarpCore_PointLight", Vector3.zero, new Color(0.15f, 0.85f, 1.0f), 2.2f, 4.0f);
 
-            // Luz cian puntual de ambientación interior
-            GameObject warpLightObj = new GameObject("WarpCore_PointLight");
-            warpLightObj.transform.SetParent(coreSphere.transform, false);
-            warpCoreLight = warpLightObj.AddComponent<Light>();
-            warpCoreLight.type = LightType.Point;
-            warpCoreLight.color = new Color(0.15f, 0.85f, 1.0f);
-            warpCoreLight.range = 3.5f;
-            warpCoreLight.intensity = 2.2f;
+            // Mini Holograma de Burbuja Métrica sobre mesa derecha
+            GameObject holoBase = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "HoloProjector_Base", root, new Vector3(1.55f, -0.52f, 1.45f), new Vector3(0.24f, 0.06f, 0.24f), matConsole);
+            metricHoloProjector = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Sphere, "Holo_Metric_Bubble", holoBase.transform, new Vector3(0f, 1.6f, 0f), new Vector3(0.26f, 0.16f, 0.26f), matWarpCore).transform;
 
-            // 5. Proyector Holográfico Volumétrico de la Métrica de Alcubierre f(rs)
-            GameObject holoBase = CreatePrimitive(PrimitiveType.Cylinder, "HoloProjector_Base", transform, new Vector3(-0.48f, -0.26f, 1.62f), new Vector3(0.24f, 0.05f, 0.24f), matConsole);
-            holoBase.transform.localRotation = Quaternion.Euler(15f, 0f, 0f);
-
-            GameObject holoMesh = CreatePrimitive(PrimitiveType.Sphere, "Holo_Metric_Bubble", holoBase.transform, new Vector3(0f, 1.4f, 0f), new Vector3(0.26f, 0.16f, 0.26f), matWarpCore);
-            metricHoloProjector = holoMesh.transform;
-
-            // 6. Monitor Inercial Cero-G (0.00g Absoluto) y Reloj Dual Cuántico en consola derecha
-            GameObject gZeroDisplay = CreatePrimitive(PrimitiveType.Cube, "GZero_Dial", transform, new Vector3(0.85f, -0.26f, 1.62f), new Vector3(0.35f, 0.22f, 0.04f), matConsole);
-            gZeroDisplay.transform.localRotation = Quaternion.Euler(15f, 0f, 0f);
+            GameObject gZeroDisplay = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "GZero_Dial", root, new Vector3(0.70f, -0.49f, 1.44f), new Vector3(0.16f, 0.10f, 0.04f), matConsole);
             gZeroDialMesh = gZeroDisplay.transform;
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Sphere, "Geodesic_Confirmation_LED", gZeroDisplay.transform, new Vector3(0f, 0f, -0.03f), new Vector3(0.05f, 0.05f, 0.05f), CockpitMaterialPalette.MatIndicatorGreen);
 
-            // LED verde de confirmación geodésica
-            CreatePrimitive(PrimitiveType.Sphere, "Geodesic_Confirmation_LED", gZeroDisplay.transform, new Vector3(0f, 0.05f, 0.03f), new Vector3(0.06f, 0.06f, 0.06f), CockpitMaterialPalette.MatIndicatorGreen);
+            // Sillón de Mando Comandante
+            GameObject seat = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "PilotSeat_Cushion", root, new Vector3(0f, -0.44f, 0.38f), new Vector3(0.68f, 0.14f, 0.66f), matHull);
+            ShipGeometryHelper.MakeClickable(seat, ShipClickAction.SeatPilot, 0, "Sentarse en Puente IXS");
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "PilotSeat_Backrest", root, new Vector3(0f, -0.06f, 0.12f), new Vector3(0.60f, 0.72f, 0.14f), matHull).transform.localRotation = Quaternion.Euler(-14f, 0f, 0f);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "PilotSeat_Pedestal", root, new Vector3(0f, -0.78f, 0.38f), new Vector3(0.26f, 0.30f, 0.26f), matConsole);
 
-            // Cronómetro Dual Cuántico (Tierra vs Nave: d_tau = dt)
-            GameObject clockDisplay = CreatePrimitive(PrimitiveType.Cube, "DualQuantumClock_Monitor", transform, new Vector3(0.48f, -0.26f, 1.62f), new Vector3(0.26f, 0.18f, 0.04f), matConsole);
-            clockDisplay.transform.localRotation = Quaternion.Euler(15f, 0f, 0f);
+            ShipGeometryHelper.CreateZoneLight(root, "Zone1_BridgeLight", new Vector3(0f, 1.25f, 1.1f), new Color(0.92f, 0.96f, 1.0f), 3.0f, 8.0f);
 
-            // 7. Sillón de Mando Ergonómico Futurista (Ubicado bajo la cámara POV)
-            CreatePrimitive(PrimitiveType.Cube, "PilotSeat_Cushion", transform, new Vector3(0f, -0.42f, 0.38f), new Vector3(0.64f, 0.14f, 0.65f), matHull);
-            GameObject backrest = CreatePrimitive(PrimitiveType.Cube, "PilotSeat_Backrest", transform, new Vector3(0f, -0.05f, 0.12f), new Vector3(0.56f, 0.72f, 0.14f), matHull);
-            backrest.transform.localRotation = Quaternion.Euler(-14f, 0f, 0f);
-            GameObject headrest = CreatePrimitive(PrimitiveType.Cube, "PilotSeat_Headrest", transform, new Vector3(0f, 0.38f, 0.03f), new Vector3(0.34f, 0.22f, 0.12f), matHull);
-            headrest.transform.localRotation = Quaternion.Euler(-14f, 0f, 0f);
-            CreatePrimitive(PrimitiveType.Cube, "PilotSeat_ArmrestLeft", transform, new Vector3(-0.36f, -0.22f, 0.36f), new Vector3(0.12f, 0.08f, 0.48f), matConsole);
-            CreatePrimitive(PrimitiveType.Cube, "PilotSeat_ArmrestRight", transform, new Vector3(0.36f, -0.22f, 0.36f), new Vector3(0.12f, 0.08f, 0.48f), matConsole);
-            CreatePrimitive(PrimitiveType.Cylinder, "PilotSeat_Pedestal", transform, new Vector3(0f, -0.75f, 0.38f), new Vector3(0.24f, 0.30f, 0.24f), matConsole);
+            // =====================================================================
+            // ZONA 2: AMPLIO OBSERVATORIO CUÁNTICO (Ancho ~4.6m, Z = -0.35 a -5.75)
+            // =====================================================================
+            GameObject obsFloor = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Obs_Floor", root, new Vector3(0f, -1.10f, -3.05f), new Vector3(4.6f, 0.14f, 5.4f), matHull);
+            ShipGeometryHelper.MakeClickable(obsFloor, ShipClickAction.MoveToPoint, 1, "Caminar por Observatorio Cuántico");
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Obs_FloorLightStrip_L", root, new Vector3(-0.95f, -1.02f, -3.05f), new Vector3(0.05f, 0.02f, 5.3f), matWarpCore);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Obs_FloorLightStrip_R", root, new Vector3(0.95f, -1.02f, -3.05f), new Vector3(0.05f, 0.02f, 5.3f), matWarpCore);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Obs_Ceiling", root, new Vector3(0f, 1.62f, -3.05f), new Vector3(4.6f, 0.14f, 5.4f), matHull);
 
-            // Controles de curvatura táctiles en los reposabrazos
-            CreatePrimitive(PrimitiveType.Cube, "LeftArmrest_WarpSlider", transform, new Vector3(-0.36f, -0.17f, 0.42f), new Vector3(0.06f, 0.03f, 0.14f), CockpitMaterialPalette.MatIndicatorGreen);
-            CreatePrimitive(PrimitiveType.Cube, "RightArmrest_VectorTrackball", transform, new Vector3(0.36f, -0.17f, 0.42f), new Vector3(0.06f, 0.03f, 0.14f), CockpitMaterialPalette.MatIndicatorYellow);
+            // Grandes Ventanales Panorámicos Laterales (X = ±2.25)
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float xPos = side * 2.25f;
+                ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, $"Obs_WallFront_{side}", root, new Vector3(xPos, 0.25f, -1.00f), new Vector3(0.14f, 2.75f, 1.3f), matHull);
+                ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, $"Obs_WallRear_{side}", root, new Vector3(xPos, 0.25f, -5.10f), new Vector3(0.14f, 2.75f, 1.3f), matHull);
+                ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, $"Obs_WallLower_{side}", root, new Vector3(xPos, -0.62f, -3.05f), new Vector3(0.14f, 0.90f, 2.8f), matHull);
+                ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, $"Obs_WallUpper_{side}", root, new Vector3(xPos, 1.32f, -3.05f), new Vector3(0.14f, 0.60f, 2.8f), matHull);
+                ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, $"Obs_Glass_{side}", root, new Vector3(xPos, 0.38f, -3.05f), new Vector3(0.03f, 1.25f, 2.75f), matGlass);
+            }
 
-            // 8. Iluminación Interior de Cabina (Luz blanca perla futurista)
-            GameObject cabinLightObj = new GameObject("Cabin_Interior_Light");
-            cabinLightObj.transform.SetParent(transform, false);
-            cabinLightObj.transform.localPosition = new Vector3(0f, 0.95f, 1.1f);
-            Light cabinLight = cabinLightObj.AddComponent<Light>();
-            cabinLight.type = LightType.Point;
-            cabinLight.color = new Color(0.92f, 0.96f, 1.0f);
-            cabinLight.range = 6.0f;
-            cabinLight.intensity = 2.8f;
+            // Mesa Holográfica amplia + Sofás de Observación + Monitor Negro Zona 2 en pared derecha trasera
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "Obs_HoloTable", root, new Vector3(-1.25f, -0.55f, -2.75f), new Vector3(1.10f, 0.45f, 1.10f), matConsole);
+            obsHoloBubble = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Sphere, "Obs_HoloMetricSphere", root, new Vector3(-1.25f, 0.18f, -2.75f), new Vector3(0.75f, 0.44f, 0.75f), matWarpCore).transform;
+
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Obs_LoungeBench", root, new Vector3(-1.55f, -0.72f, -4.45f), new Vector3(0.80f, 0.36f, 1.55f), matHull);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Obs_WallScreen_Backing", root, new Vector3(2.12f, 0.28f, -4.95f), new Vector3(0.05f, 0.72f, 1.16f), matScreen);
+
+            ShipGeometryHelper.CreateZoneLight(root, "Zone2_ObsLight", new Vector3(0f, 1.28f, -3.05f), new Color(0.85f, 0.96f, 1.0f), 2.8f, 9.0f);
+
+            ShipGeometryHelper.CreateArchBulkhead(root, "Bulkhead_ObsToCasimir", -5.75f, 4.6f, 2.0f, -1.05f, 1.62f, 0.16f, matHull, matWarpCore);
+            ShipGeometryHelper.CreateClickablePortal(root, "Portal_To_Eng", new Vector3(0f, 0.15f, -5.75f), new Vector3(1.9f, 2.1f, 0.35f), ShipClickAction.VisitZone, 2, "Ir a Anillos Casimir");
+
+            // =====================================================================
+            // ZONA 3: GRAN SALÓN DE ANILLOS CASIMIR & ESCLUSA EVA (Ancho ~4.6m)
+            // =====================================================================
+            GameObject coreFloor = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Core_Floor", root, new Vector3(0f, -1.10f, -8.3f), new Vector3(4.6f, 0.14f, 5.1f), matHull);
+            ShipGeometryHelper.MakeClickable(coreFloor, ShipClickAction.MoveToPoint, 2, "Caminar por Cámara Casimir");
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Core_Ceiling", root, new Vector3(0f, 1.62f, -8.3f), new Vector3(4.6f, 0.14f, 5.1f), matHull);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Core_LeftWall", root, new Vector3(-2.25f, 0.25f, -8.3f), new Vector3(0.16f, 2.75f, 5.1f), matHull);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Core_RightWall", root, new Vector3(2.25f, 0.25f, -8.3f), new Vector3(0.16f, 2.75f, 5.1f), matHull);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Core_AftBulkhead", root, new Vector3(0f, 0.25f, -10.85f), new Vector3(4.6f, 2.75f, 0.20f), matHull);
+
+            // Gran Generador Coaxial Doble Toroidal Casimir
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "Core_BasePedestal", root, new Vector3(0f, -0.92f, -9.85f), new Vector3(2.1f, 0.22f, 2.1f), matConsole);
+            aftCasimirRingOuter = ShipGeometryHelper.CreateTorusRing(root, "Casimir_Toroid_Outer", new Vector3(0f, 0.25f, -9.85f), 1.30f, 0.14f, 22, matHull, matWarpCore).transform;
+            aftCasimirRingInner = ShipGeometryHelper.CreateTorusRing(root, "Casimir_Toroid_Inner", new Vector3(0f, 0.25f, -9.85f), 0.90f, 0.11f, 18, matAccent, matWarpCore).transform;
+            aftCasimirSphere = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Sphere, "Casimir_Vacuum_Singularity", root, new Vector3(0f, 0.25f, -9.85f), new Vector3(0.75f, 0.75f, 0.75f), matWarpCore).transform;
+
+            ShipGeometryHelper.CreateZoneLight(root, "Zone3_CasimirLight", new Vector3(0f, 0.55f, -9.0f), new Color(0.18f, 0.88f, 1.0f), 3.2f, 9.5f);
+
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Eng_WallScreen_Backing", root, new Vector3(-2.12f, 0.28f, -7.85f), new Vector3(0.05f, 0.72f, 1.16f), matScreen);
+            ShipGeometryHelper.CreateAirlockHatch(root, "Warp_Airlock_Hatch", new Vector3(2.10f, -0.05f, -7.85f), Quaternion.Euler(0f, 90f, 0f), matWarpCore, matHull, CockpitMaterialPalette.MatIndicatorGreen);
+        }
+
+        private void BuildExteriorShip(Transform extRoot)
+        {
+            Material matHull = CockpitMaterialPalette.MatPearlTitanium;
+            Material matConsole = CockpitMaterialPalette.MatConsoleDark;
+            Material matAccent = CockpitMaterialPalette.MatInteriorAccent;
+            Material matGlass = CockpitMaterialPalette.MatPanoramicGlass;
+            Material matWarpCore = CockpitMaterialPalette.MatCasimirWarpCore;
+
+            // IXS ENTERPRISE SUSPENDIDA EN ÓRBITA PROFUNDA (Sin patas terrestres ni suelo)
+            GameObject ship = new GameObject("WarpShip_3D_IXSEnterprise");
+            ship.transform.SetParent(extRoot, false);
+            ship.transform.localPosition = new Vector3(0f, 0.45f, -3.2f);
+
+            // Fuselaje central blanco perla futurista ancho (~22m longitud)
+            GameObject fuselage = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Capsule, "IXS_CentralFuselage", ship.transform, new Vector3(0f, 0.2f, 0.5f), new Vector3(3.6f, 7.6f, 2.8f), matHull);
+            fuselage.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            ShipGeometryHelper.MakeClickable(fuselage, ShipClickAction.ToggleDisembark, 0, "Subir a la Nave");
+
+            // Amplia Cúpula Panorámica del Puente
+            GameObject extCanopy = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Sphere, "IXS_BridgeCanopyDome", ship.transform, new Vector3(0f, 1.05f, 5.8f), new Vector3(2.9f, 1.35f, 2.8f), matGlass);
+            ShipGeometryHelper.MakeClickable(extCanopy, ShipClickAction.ToggleDisembark, 0, "Subir a la Nave");
+
+            // Aleta dorsal de sensores y quilla gravítica ventral
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "IXS_DorsalSpine", ship.transform, new Vector3(0f, 1.65f, -0.5f), new Vector3(0.36f, 1.25f, 8.2f), matHull);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "IXS_VentralKeel", ship.transform, new Vector3(0f, -1.15f, 0f), new Vector3(1.25f, 0.45f, 9.0f), matConsole);
+
+            // Los dos monumentales anillos toroidales coaxiales Alcubierre-White suspendidos
+            for (int r = 0; r < 2; r++)
+            {
+                float zRing = (r == 0) ? 2.4f : -3.2f;
+                float radius = (r == 0) ? 4.8f : 5.2f;
+                for (int p = 0; p < 3; p++)
+                {
+                    float a = (p * 120f + 90f) * Mathf.Deg2Rad;
+                    Vector3 pylonPos = new Vector3(Mathf.Cos(a) * (radius * 0.5f), Mathf.Sin(a) * (radius * 0.5f) + 0.2f, zRing);
+                    GameObject pylon = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, $"Pylon_{r}_{p}", ship.transform, pylonPos, new Vector3(0.28f, radius * 0.85f, 0.60f), matAccent);
+                    pylon.transform.localRotation = Quaternion.Euler(0f, 0f, (a * Mathf.Rad2Deg) - 90f);
+                }
+
+                GameObject ring = ShipGeometryHelper.CreateTorusRing(ship.transform, $"Alcubierre_WarpRing_{r}", new Vector3(0f, 0.2f, zRing), radius, 0.50f, 30, matHull, matWarpCore);
+                if (r == 0) exteriorForwardRing = ring.transform;
+                else exteriorAftRing = ring.transform;
+            }
+
+            // Núcleo trasero emisor de métrica negativa + Barandilla / Esclusa Orbital EVA exterior
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Sphere, "IXS_AftMetricCone", ship.transform, new Vector3(0f, 0.2f, -7.2f), new Vector3(1.6f, 1.6f, 2.0f), matWarpCore);
+            GameObject evaHandle = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "IXS_Orbital_EVA_AirlockDock", ship.transform, new Vector3(2.25f, 0.1f, -4.6f), new Vector3(1.0f, 0.9f, 1.4f), matWarpCore);
+            ShipGeometryHelper.MakeClickable(evaHandle, ShipClickAction.ToggleDisembark, 0, "Entrar por Esclusa Orbital");
+        }
+
+        private void BuildDiegeticDisplays(Transform root)
+        {
+            diegeticUI = root.gameObject.AddComponent<CockpitDiegeticUI>();
+
+            diegeticUI.InitializeScreens(
+                new Color(0.15f, 0.92f, 1.0f),
+                navScreenMesh, new Vector2(0.74f, 0.42f),
+                new Vector3(-1.02f, -0.24f, 1.40f), Quaternion.Euler(15f, 22f, 0f), new Vector2(0.46f, 0.32f),
+                new Vector3(1.02f, -0.24f, 1.40f), Quaternion.Euler(15f, -22f, 0f), new Vector2(0.46f, 0.32f),
+                new Vector3(0.36f, -0.22f, 1.57f), Quaternion.Euler(14f, -6f, 0f), new Vector2(0.39f, 0.37f),
+                new Vector3(2.08f, 0.28f, -4.95f), Quaternion.Euler(0f, 90f, 0f), new Vector2(1.10f, 0.68f),
+                new Vector3(-2.08f, 0.28f, -7.85f), Quaternion.Euler(0f, -90f, 0f), new Vector2(1.10f, 0.68f)
+            );
+        }
+
+        public void SetExteriorViewMode(bool showExterior)
+        {
+            if (interiorRoot != null) interiorRoot.SetActive(!showExterior);
+            if (exteriorRoot != null) exteriorRoot.SetActive(showExterior);
+        }
+
+        public void UpdateDiegeticTelemetry(in ShipTelemetrySnapshot snapshot)
+        {
+            if (diegeticUI != null)
+            {
+                diegeticUI.UpdateTelemetry(snapshot);
+            }
         }
 
         public void UpdateTelemetryVisuals(float warpFactor, bool isWarpActive, bool isWarning = false, bool isCritical = false)
         {
-            // El núcleo de energía exótica pulsa en frecuencia armónica con el factor Warp W (10c - 100c)
             if (casimirResonatorCore != null)
             {
                 float freq = isWarpActive ? Mathf.Max(6f, warpFactor * 0.8f) : 2.5f;
-                if (isCritical) freq = 24.0f; // Pulso caótico en estado crítico
+                if (isCritical) freq = 24.0f;
                 float pulse = 1.0f + 0.15f * Mathf.Sin(Time.time * freq);
                 casimirResonatorCore.localScale = initialResonatorScale * pulse;
             }
 
-            // Luz ambiental cian reactiva al campo de curvatura
             if (warpCoreLight != null)
             {
                 if (isCritical)
@@ -163,34 +284,32 @@ namespace Alcubierre.Cockpit
                 }
             }
 
-            // El holograma de la burbuja rota suavemente sobre su eje de curvatura
             if (metricHoloProjector != null)
             {
                 float rotSpeed = isCritical ? 180f : 30f;
                 metricHoloProjector.Rotate(0f, rotSpeed * Time.deltaTime, 0f);
                 float deformPulse = 1.0f + 0.10f * Mathf.Sin(Time.time * 5f);
-                metricHoloProjector.localScale = new Vector3(0.30f * deformPulse, 0.18f, 0.30f * (2f - deformPulse));
+                metricHoloProjector.localScale = new Vector3(0.24f * deformPulse, 0.14f, 0.24f * (2f - deformPulse));
             }
-        }
 
-        private static GameObject CreatePrimitive(PrimitiveType type, string name, Transform parent, Vector3 localPos, Vector3 localScale, Material mat)
-        {
-            GameObject obj = GameObject.CreatePrimitive(type);
-            obj.name = name;
-            obj.transform.SetParent(parent, false);
-            obj.transform.localPosition = localPos;
-            obj.transform.localScale = localScale;
-
-            Collider col = obj.GetComponent<Collider>();
-            if (col != null) DestroyImmediate(col);
-
-            Renderer ren = obj.GetComponent<Renderer>();
-            if (ren != null && mat != null)
+            if (obsHoloBubble != null)
             {
-                ren.material = mat;
+                obsHoloBubble.Rotate(0f, 24f * Time.deltaTime, 0f);
+                float p = 1.0f + 0.08f * Mathf.Sin(Time.time * 4f);
+                obsHoloBubble.localScale = new Vector3(0.75f * p, 0.44f, 0.75f * (2f - p));
             }
-            return obj;
+
+            float ringSpeed = isWarpActive ? 65f : 12f;
+            if (aftCasimirRingOuter != null) aftCasimirRingOuter.Rotate(0f, 0f, ringSpeed * Time.deltaTime);
+            if (aftCasimirRingInner != null) aftCasimirRingInner.Rotate(0f, 0f, -ringSpeed * 1.4f * Time.deltaTime);
+            if (aftCasimirSphere != null)
+            {
+                float sPulse = 1.0f + 0.12f * Mathf.Sin(Time.time * (isWarpActive ? 10f : 3f));
+                aftCasimirSphere.localScale = Vector3.one * (0.75f * sPulse);
+            }
+
+            if (exteriorForwardRing != null && isWarpActive) exteriorForwardRing.Rotate(0f, 0f, 18f * Time.deltaTime);
+            if (exteriorAftRing != null && isWarpActive) exteriorAftRing.Rotate(0f, 0f, -18f * Time.deltaTime);
         }
     }
 }
-

@@ -102,22 +102,23 @@ namespace Alcubierre
 
             currentOrbitalAngle = Mathf.Atan2(transform.position.y - pivot.y, transform.position.x - pivot.x) * Mathf.Rad2Deg;
 
-            // Velocidad orbital calibrada según la astrodinámica Kepleriana y la duración de la simulación
+            // Velocidad orbital Kepleriana real en grados por segundo de tiempo físico (1x = tiempo real)
             if (category == BodyCategory.Star || category == BodyCategory.Galaxy || category == BodyCategory.DeepSpaceRegion)
             {
                 orbitalAngularSpeed = 0f;
             }
             else if (bodyName.Contains("Luna"))
             {
-                // La Luna orbita la Tierra a ~0.32°/s para que un viaje de 120s cubra ~38° (equivalente exacto a los 3 días físicos de Apolo)
-                orbitalAngularSpeed = 0.32f;
+                // Periodo sideral lunar real: 27.321661 días = 2,360,591.5 s -> ~0.000152504 deg/s
+                orbitalAngularSpeed = 360f / (27.321661f * 86400f);
             }
             else
             {
                 float a = Mathf.Max(0.25f, (float)realDistanceAU);
                 float keplerFactor = 1.0f / Mathf.Pow(a, 1.5f);
-                // Velocidad base de la Tierra (1 UA) calibrada a 0.024° por segundo (~13.3 veces más lenta que la Luna, proporción física real)
-                orbitalAngularSpeed = 0.024f * keplerFactor;
+                // Periodo orbital terrestre real: 365.25636 días = 31,558,149 s -> ~0.0000114075 deg/s
+                float earthDegPerSec = 360f / (365.25636f * 86400f);
+                orbitalAngularSpeed = earthDegPerSec * keplerFactor;
             }
         }
 
@@ -125,12 +126,13 @@ namespace Alcubierre
         {
             if (!enableOrbitalMotion) return;
 
-            // 1. Rotación axial propia del cuerpo
-            transform.Rotate(0f, 0f, rotationSpeed * Mathf.Max(0.2f, timeMultiplier) * dt);
+            // 1. Rotación axial visual suavizada para evitar parpadeos a multiplicadores extremos
+            float visualSpinMult = Mathf.Clamp(timeMultiplier, 0.1f, 35.0f);
+            transform.Rotate(0f, 0f, rotationSpeed * visualSpinMult * dt);
 
-            if (orbitalAngularSpeed <= 0.001f) return;
+            if (orbitalAngularSpeed <= 0.0000001f) return;
 
-            // 2. Traslación orbital Kepleriana
+            // 2. Traslación orbital Kepleriana según la tasa temporal real
             float deltaAngle = orbitalAngularSpeed * timeMultiplier * dt;
             currentOrbitalAngle = (currentOrbitalAngle + deltaAngle) % 360f;
 

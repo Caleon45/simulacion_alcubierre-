@@ -36,7 +36,7 @@ namespace Alcubierre
         public string originBodyName = "Tierra (Origen de Referencia)";
 
         [Header("--- CONTROL DE TIEMPO Y ACELERACIÓN (TIME CONTROLS & REWIND) ---")]
-        [Range(0f, 100f)] public float timeWarpMultiplier = 1.0f;
+        public double timeWarpMultiplier = 1.0;
         public bool isPaused = false;
         public bool isRewinding = false;
         public float baseFlightDurationSec = 180f;
@@ -59,6 +59,7 @@ namespace Alcubierre
 
         [Header("--- VISIBILIDAD DE INTERFAZ ---")]
         public bool showHUD = true;
+        public bool showFloatingExtraHUD = false; // Estadísticas integradas por defecto en las pantallas 3D de la nave
 
         [Header("--- VARIABLES EN EJECUCIÓN (TELEMETRÍA) ---")]
         [SerializeField] private bool isFlying = false;
@@ -72,6 +73,24 @@ namespace Alcubierre
         [SerializeField] private double currentGForce = 0.0;
         [SerializeField] private double currentRemainingFuelKg = 1000.0;
         [SerializeField] private string flightStatus = "Listo para iniciar simulación.";
+
+        [Header("--- CONTROL DE PILOTO (AUTOMÁTICO VS MANUAL) ---")]
+        public bool isAutopilotEnabled = true;
+        public float manualThrottlePct = 100f;
+        public float courseDeviationDeg = 0f;
+        public float pitchDeviationDeg = 0f;
+        public double lateralDriftKm = 0.0;
+        public double extraManualFuelBurnKg = 0.0;
+
+        [Header("--- VARIABLES FÍSICAS DE SUBSISTEMAS Y ALUNIZAJE ---")]
+        public float cabinPressureKpa = 101.3f;
+        public float oxygenPercent = 21.0f;
+        public float coolingPowerPct = 100f;
+        public float shieldPowerPct = 100f;
+        public float reactorMixturePct = 100f;
+        public bool showSubsystemControls = false;
+        public double landingAltitudeKm = 0.0;
+        public double descentVelocityMs = 0.0;
 
         // Componentes y referencias visuales
         private GameObject cosmos2DRoot;
@@ -203,7 +222,7 @@ namespace Alcubierre
             HandleKeyboardShortcuts();
 
             // Dinámica orbital Kepleriana y rotación axial en tiempo real de los cuerpos celestes
-            float orbitalTimeScale = isPaused ? 0f : (isFlying ? Mathf.Max(1.0f, timeWarpMultiplier * 0.25f) : 1.0f);
+            float orbitalTimeScale = isPaused ? 0f : (float)timeWarpMultiplier;
             if (earthBody != null)
             {
                 earthBody.UpdateOrbitalMotion(orbitalTimeScale, Time.deltaTime);
@@ -220,7 +239,7 @@ namespace Alcubierre
             if (asteroidBeltObjects != null && orbitalTimeScale > 0f)
             {
                 Vector3 sunCenter = (sunBody != null) ? sunBody.transform.position : new Vector3(-14f, 0f, 0f);
-                float astSpeed = 0.05f * orbitalTimeScale * Time.deltaTime;
+                float astSpeed = 0.000004f * orbitalTimeScale * Time.deltaTime;
                 for (int a = 0; a < asteroidBeltObjects.Count; a++)
                 {
                     if (asteroidBeltObjects[a] != null)
@@ -262,12 +281,12 @@ namespace Alcubierre
             }
 
             // Evolución cinemática y física del vuelo
-            if (isFlying && !isPaused && timeWarpMultiplier > 0f)
+            if (isFlying && !isPaused && timeWarpMultiplier > 0.0)
             {
                 Simulate();
             }
 
-            // Actualización continua de telemetría hacia los instrumentos de la cabina activa
+            // Actualización continua de telemetría hacia las pantallas diegéticas e instrumentos 3D de la nave
             if (cockpitManager != null)
             {
                 FlightCalculation calc = (targetBody != null)
@@ -278,12 +297,60 @@ namespace Alcubierre
                     ? Mathf.Clamp01((float)(currentRemainingFuelKg / calc.fuelMassKg))
                     : 1.0f;
 
-                float feltG = (float)currentGForce;
-                float velC = (float)calc.velocityFractionC;
                 bool isWarning = (survivalSystem.currentAlert == AlertLevel.Warning || fuelRatio < 0.20f);
                 bool isCritical = (survivalSystem.currentAlert == AlertLevel.Critical || survivalSystem.currentAlert == AlertLevel.Failed || fuelRatio < 0.05f);
 
-                cockpitManager.UpdateActiveCockpitTelemetry(fuelRatio, flightProgress, (float)currentVelocityKms, feltG, velC, survivalSystem.accumulatedRadiation_mSv, isFlying, isWarning, isCritical);
+                double etaEarthSec = Math.Max(0.0, calc.travelTimeEarthSeconds - flightElapsedTimeEarth);
+                MaterialProperties matProps = ShipConfiguration.GetProperties(shipConfig.materialTier);
+
+                ShipTelemetrySnapshot snapshot = new ShipTelemetrySnapshot
+                {
+                    mode = selectedPropulsion,
+                    destinationName = targetBody != null ? targetBody.bodyName : "Sin Destino",
+                    targetColor = targetBody != null ? targetBody.orbitColor : Color.cyan,
+                    canLandOnTarget = targetBody != null && targetBody.canLandOnSurface,
+                    remainingDistanceKm = currentRemainingDistanceKm,
+                    totalDistanceKm = targetBody != null ? targetBody.distanceFromEarthKm : 0.0,
+                    flightProgress = flightProgress,
+                    currentVelocityKms = isFlying ? currentVelocityKms : 0.0,
+                    velocityFractionC = isFlying ? calc.velocityFractionC : 0.0,
+                    lorentzGamma = isFlying ? calc.lorentzGamma : 1.0,
+                    feltGForce = isFlying ? currentGForce : (flightProgress <= 0.001f ? 1.0 : 0.0),
+                    elapsedTimeEarthSec = flightElapsedTimeEarth,
+                    elapsedTimeShipSec = flightElapsedTimeShip,
+                    etaEarthSec = etaEarthSec,
+                    timeRateMultiplier = timeWarpMultiplier,
+                    fuelFraction = fuelRatio,
+                    remainingFuelKg = currentRemainingFuelKg,
+                    exoticEnergyJoules = calc.exoticEnergyJoules,
+                    hullIntegrityPct = survivalSystem.hullIntegrityPct,
+                    radiationDose_mSv = survivalSystem.accumulatedRadiation_mSv,
+                    thermalStressPct = survivalSystem.engineThermalStressPct,
+                    warpStabilityPct = survivalSystem.warpBubbleStabilityPct,
+                    isISMDeflectorActive = survivalSystem.isISMDeflectorActive,
+                    isFlying = isFlying,
+                    isPaused = isPaused,
+                    isAutopilot = isAutopilotEnabled,
+                    throttlePct = isAutopilotEnabled ? 100f : manualThrottlePct,
+                    courseDeviationDeg = courseDeviationDeg,
+                    pitchDeviationDeg = pitchDeviationDeg,
+                    lateralDriftKm = lateralDriftKm,
+                    alertLevel = survivalSystem.currentAlert,
+                    alertMessage = survivalSystem.activeAlertMessage,
+                    materialTierName = matProps.name,
+                    shieldThicknessCm = shipConfig.GetShieldThicknessCm(),
+                    currentZoneName = cockpitManager.GetCurrentZoneDisplayName(),
+                    cabinPressureKpa = cabinPressureKpa,
+                    oxygenPercent = oxygenPercent,
+                    coolingPowerPct = coolingPowerPct,
+                    shieldPowerPct = shieldPowerPct,
+                    reactorMixturePct = reactorMixturePct,
+                    isTerminalLanding = (targetBody != null && targetBody.canLandOnSurface && selectedPropulsion == PropulsionMode.Chemical && flightProgress >= 0.86f),
+                    landingAltitudeKm = landingAltitudeKm,
+                    descentVelocityMs = descentVelocityMs
+                };
+
+                cockpitManager.UpdateActiveCockpitTelemetry(in snapshot, isWarning, isCritical);
             }
 
             // Actualización de gráficos dinámicos (trayectoria, marcas, curvatura)
@@ -332,8 +399,43 @@ namespace Alcubierre
                 }
 
                 if (Keyboard.current.vKey.wasPressedThisFrame) TogglePerspective();
-                if (Keyboard.current.hKey.wasPressedThisFrame) showHUD = !showHUD;
-                if (Keyboard.current.dKey.wasPressedThisFrame && currentPerspective == ViewPerspective.CockpitPOV3D)
+                if (Keyboard.current.hKey.wasPressedThisFrame)
+                {
+                    if (currentPerspective == ViewPerspective.CockpitPOV3D)
+                        showFloatingExtraHUD = !showFloatingExtraHUD;
+                    else
+                        showHUD = !showHUD;
+                }
+                if (Keyboard.current.mKey.wasPressedThisFrame && currentPerspective == ViewPerspective.CockpitPOV3D && currentUIState == SimulationUIState.InFlight)
+                {
+                    if (cockpitManager != null) cockpitManager.ToggleMoveMode();
+                }
+                if (Keyboard.current.fKey.wasPressedThisFrame && currentPerspective == ViewPerspective.CockpitPOV3D && currentUIState == SimulationUIState.InFlight)
+                {
+                    if (cockpitManager != null) cockpitManager.ToggleDisembark();
+                }
+                if (Keyboard.current.pKey.wasPressedThisFrame && currentUIState == SimulationUIState.InFlight)
+                {
+                    isAutopilotEnabled = !isAutopilotEnabled;
+                }
+                // Control manual de rumbo y empuje cuando el piloto está sentado y el Piloto Automático está desactivado
+                if (!isAutopilotEnabled && isFlying && !isPaused && (cockpitManager == null || !cockpitManager.IsFreeMoving))
+                {
+                    float steerYaw = 0f;
+                    float steerPitch = 0f;
+                    if (Keyboard.current.qKey.isPressed || Keyboard.current.leftArrowKey.isPressed) steerYaw -= 1f;
+                    if (Keyboard.current.eKey.isPressed || Keyboard.current.rightArrowKey.isPressed) steerYaw += 1f;
+                    if (Keyboard.current.upArrowKey.isPressed) steerPitch += 1f;
+                    if (Keyboard.current.downArrowKey.isPressed) steerPitch -= 1f;
+                    if (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed)
+                        manualThrottlePct = Mathf.Clamp(manualThrottlePct + 40f * Time.deltaTime, 0f, 180f);
+                    if (Keyboard.current.leftCtrlKey.isPressed || Keyboard.current.rightCtrlKey.isPressed)
+                        manualThrottlePct = Mathf.Clamp(manualThrottlePct - 40f * Time.deltaTime, 0f, 180f);
+
+                    ApplyManualSteer(steerYaw * 30f * Time.deltaTime, steerPitch * 24f * Time.deltaTime);
+                }
+                if ((Keyboard.current.iKey.wasPressedThisFrame || (Keyboard.current.dKey.wasPressedThisFrame && (cockpitManager == null || !cockpitManager.IsFreeMoving)))
+                    && currentPerspective == ViewPerspective.CockpitPOV3D)
                 {
                     isInspectingDashboard = !isInspectingDashboard;
                     if (cockpitManager != null)
@@ -539,22 +641,18 @@ namespace Alcubierre
         }
 
         /// <summary>
-        /// Obtiene la duración realista base en segundos según el cuerpo astronómico objetivo.
+        /// Obtiene la duración física real del viaje en segundos medidos en la Tierra (escala 1x = tiempo real).
         /// </summary>
+        public double GetPhysicalTotalDurationSeconds()
+        {
+            if (targetBody == null) return 1.0;
+            FlightCalculation calc = PropulsionPhysics.CalculateTrip(selectedPropulsion, targetBody.distanceFromEarthKm, shipConfig.GetTotalDryMassKg(), shipConfig.fuelLoadingPercentage);
+            return Math.Max(0.01, calc.travelTimeEarthSeconds);
+        }
+
         public float GetMissionBaseDurationSeconds()
         {
-            if (targetBody == null) return 180f;
-
-            if (selectedPropulsion == PropulsionMode.WarpDrive)
-            {
-                return 90f; // 1.5 minutos nominales para viajes de curvatura Warp
-            }
-
-            string name = targetBody.bodyName.ToLower();
-            if (name.Contains("luna")) return 120f; // 2 minutos para la Luna
-            if (name.Contains("marte") || name.Contains("venus") || name.Contains("mercurio")) return 180f; // 3 minutos para planetas interiores
-            if (name.Contains("júpiter") || name.Contains("jupiter") || name.Contains("saturno")) return 210f; // 3.5 minutos para gigantes gaseosos
-            return 240f; // 4 minutos para espacio profundo / Próxima Centauri
+            return (float)GetPhysicalTotalDurationSeconds();
         }
 
         public string GetPhysicalFlightTimeDescription(PropulsionMode mode, double distanceKm)
@@ -611,6 +709,22 @@ namespace Alcubierre
         }
 
         /// <summary>
+        /// Ajusta manualmente el ángulo de rumbo y cabeceo, consumiendo propelente de control RCS.
+        /// </summary>
+        public void ApplyManualSteer(float deltaYawDeg, float deltaPitchDeg)
+        {
+            if (Mathf.Abs(deltaYawDeg) < 0.0001f && Mathf.Abs(deltaPitchDeg) < 0.0001f) return;
+            courseDeviationDeg = Mathf.Clamp(courseDeviationDeg + deltaYawDeg, -60f, 60f);
+            pitchDeviationDeg = Mathf.Clamp(pitchDeviationDeg + deltaPitchDeg, -45f, 45f);
+
+            if ((selectedPropulsion == PropulsionMode.Chemical || selectedPropulsion == PropulsionMode.Antimatter) && currentRemainingFuelKg > 0.0)
+            {
+                double rcsBurn = Math.Max(0.2, currentRemainingFuelKg * 0.0003) * (Mathf.Abs(deltaYawDeg) + Mathf.Abs(deltaPitchDeg));
+                extraManualFuelBurnKg += rcsBurn;
+            }
+        }
+
+        /// <summary>
         /// Aplica las leyes físicas y matemáticas de evolución del sistema durante el vuelo.
         /// </summary>
         public void Simulate()
@@ -621,60 +735,159 @@ namespace Alcubierre
             double effectiveDryMass = shipConfig.GetTotalDryMassKg();
             FlightCalculation calc = PropulsionPhysics.CalculateTrip(selectedPropulsion, totalDistance, effectiveDryMass, shipConfig.fuelLoadingPercentage);
 
-            // Avance temporal con duración realista y soporte de Rebobinado (Rewind)
-            float baseDuration = GetMissionBaseDurationSeconds();
-            float progressStep = (Time.deltaTime / baseDuration) * Mathf.Max(0.1f, timeWarpMultiplier);
+            // Avance temporal físico estricto: 1x = 1 segundo real por segundo (entre más distancia/lento, más se demora)
+            double totalEarthTime = Math.Max(0.01, calc.travelTimeEarthSeconds);
+            double dtEarth = (double)Time.deltaTime * Math.Max(0.0, timeWarpMultiplier);
+
+            double totalLoadedFuelKg = (selectedPropulsion == PropulsionMode.Chemical || selectedPropulsion == PropulsionMode.Antimatter)
+                ? calc.fuelMassKg * (shipConfig.fuelLoadingPercentage / 100.0)
+                : 0.0;
+            bool fuelExhausted = (selectedPropulsion != PropulsionMode.WarpDrive) && (currentRemainingFuelKg <= 0.001);
+
+            // PILOTO AUTOMÁTICO VS MANUAL (con mezcla del reactor y frenado de alunizaje)
+            float mixtureFactor = Mathf.Clamp(reactorMixturePct / 100f, 0.70f, 1.30f);
+            float effectiveThrottle = 1.0f;
+            float headingProjection = 1.0f;
+            if (isAutopilotEnabled)
+            {
+                manualThrottlePct = Mathf.Lerp(manualThrottlePct, 100f, Time.deltaTime * 4f);
+                // Corrección activa de curso por el Piloto Automático (consume combustible adicional proporcional al error corregido)
+                float yawStep = Mathf.Min(Mathf.Abs(courseDeviationDeg), 26f * Time.deltaTime);
+                float pitchStep = Mathf.Min(Mathf.Abs(pitchDeviationDeg), 22f * Time.deltaTime);
+                if (yawStep > 0.01f || pitchStep > 0.01f)
+                {
+                    courseDeviationDeg -= Mathf.Sign(courseDeviationDeg) * yawStep;
+                    pitchDeviationDeg -= Mathf.Sign(pitchDeviationDeg) * pitchStep;
+                    if (totalLoadedFuelKg > 0.0 && !fuelExhausted)
+                    {
+                        extraManualFuelBurnKg += calc.fuelMassKg * 0.0025 * ((yawStep + pitchStep) / 10.0);
+                    }
+                }
+                else
+                {
+                    courseDeviationDeg = 0f;
+                    pitchDeviationDeg = 0f;
+                }
+                if (lateralDriftKm > 0.0 && !fuelExhausted)
+                {
+                    double driftRecovered = Math.Min(lateralDriftKm, totalDistance * 0.015 * Time.deltaTime);
+                    lateralDriftKm -= driftRecovered;
+                }
+            }
+            else
+            {
+                effectiveThrottle = fuelExhausted ? 0.12f : Mathf.Clamp(manualThrottlePct / 100f, 0f, 1.80f);
+                headingProjection = Mathf.Clamp(Mathf.Cos(courseDeviationDeg * Mathf.Deg2Rad) * Mathf.Cos(pitchDeviationDeg * Mathf.Deg2Rad), -0.35f, 1.0f);
+
+                // Acumulación real de deriva lateral si el piloto desvía el rumbo
+                float offAxisAngleRad = Mathf.Deg2Rad * Mathf.Min(85f, Mathf.Sqrt(courseDeviationDeg * courseDeviationDeg + pitchDeviationDeg * pitchDeviationDeg));
+                if (offAxisAngleRad > 0.015f)
+                {
+                    lateralDriftKm += calc.maxVelocityKms * effectiveThrottle * Mathf.Sin(offAxisAngleRad) * dtEarth * 0.35;
+                }
+            }
+
+            effectiveThrottle *= Mathf.Lerp(0.78f, 1.26f, (mixtureFactor - 0.70f) / 0.60f);
+
+            // Evaluación física de Alunizaje / Aterrizaje Terminal (86% -> 100% en cuerpos sólidos con cohete químico)
+            bool isSolidLandingTarget = targetBody != null && targetBody.canLandOnSurface && selectedPropulsion == PropulsionMode.Chemical;
+            if (isSolidLandingTarget && flightProgress >= 0.86f)
+            {
+                float landT = Mathf.InverseLerp(0.86f, 1.0f, flightProgress);
+                landingAltitudeKm = Math.Max(0.0, (1.0 - landT) * 120.0);
+                if (isAutopilotEnabled && !fuelExhausted)
+                {
+                    // Piloto automático ejecuta retrofrenado progresivo hasta ~2.4 m/s
+                    descentVelocityMs = Mathf.Lerp(1450f, 2.4f, Mathf.Pow(landT, 0.78f));
+                }
+                else
+                {
+                    // Manual o sin combustible: depende de retro-empuje aplicado
+                    float retroFactor = fuelExhausted ? 0f : Mathf.Clamp01((manualThrottlePct * mixtureFactor) / 80f);
+                    double idealSpeed = Mathf.Lerp(1450f, 2.8f, Mathf.Pow(landT, 0.78f));
+                    double unbrakedSpeed = Mathf.Lerp(1450f, 420f, landT);
+                    descentVelocityMs = Mathf.Lerp((float)unbrakedSpeed, (float)idealSpeed, retroFactor);
+                }
+            }
+            else
+            {
+                landingAltitudeKm = isSolidLandingTarget ? 120.0 : 420.0;
+                descentVelocityMs = 0.0;
+            }
 
             if (isRewinding)
             {
-                flightProgress -= progressStep;
-                if (flightProgress <= 0f)
+                flightElapsedTimeEarth -= dtEarth;
+                if (flightElapsedTimeEarth <= 0.0)
                 {
-                    flightProgress = 0f;
+                    flightElapsedTimeEarth = 0.0;
                     isRewinding = false;
                 }
             }
             else
             {
-                flightProgress += progressStep;
-                if (flightProgress >= 1.0f)
+                double dtEffectiveEarth = dtEarth * effectiveThrottle * headingProjection;
+                double nextElapsed = flightElapsedTimeEarth + dtEffectiveEarth;
+                flightElapsedTimeEarth = Math.Max(0.0, nextElapsed);
+                if (flightElapsedTimeEarth >= totalEarthTime)
                 {
+                    flightElapsedTimeEarth = totalEarthTime;
                     flightProgress = 1.0f;
                     isFlying = false;
-                    bool canLand = targetBody != null && targetBody.canLandOnSurface;
-                    if (canLand)
+                    landingAltitudeKm = 0.0;
+                    if (isSolidLandingTarget && (!isAutopilotEnabled || fuelExhausted) && descentVelocityMs > 22.0)
                     {
-                        flightStatus = $"¡ATERRIZAJE EXITOSO EN LA SUPERFICIE DE {targetBody?.bodyName.ToUpper()}!";
+                        survivalSystem.TriggerLandingCrash(descentVelocityMs, targetBody.bodyName);
+                        flightStatus = $"💥 IMPACTO EN ALUNIZAJE/ATERRIZAJE EN {targetBody.bodyName.ToUpper()} ({descentVelocityMs:F1} m/s)!";
+                    }
+                    else if (isSolidLandingTarget)
+                    {
+                        flightStatus = $"¡ATERRIZAJE EXITOSO EN LA SUPERFICIE DE {targetBody?.bodyName.ToUpper()} ({descentVelocityMs:F1} m/s)!";
+                        isMissionSuccessModalOpen = true;
                     }
                     else
                     {
                         flightStatus = $"¡INSERCIÓN ORBITAL CIENTÍFICA ESTABLE EN {targetBody?.bodyName.ToUpper()}!";
+                        isMissionSuccessModalOpen = true;
                     }
-                    isMissionSuccessModalOpen = true;
                     Debug.Log($"[VIAJE COMPLETADO] {flightStatus}");
                 }
-                else
-                {
-                    flightStatus = $"En tránsito hacia {targetBody.bodyName}... ({(flightProgress * 100f):F1}%)";
-                }
+            }
+
+            flightProgress = Mathf.Clamp01((float)(flightElapsedTimeEarth / totalEarthTime));
+            if (isFlying)
+            {
+                string modeTag = isAutopilotEnabled ? "Auto" : $"Manual {manualThrottlePct:F0}%";
+                string descTag = (isSolidLandingTarget && flightProgress >= 0.86f) ? $" | Alt {landingAltitudeKm:N1} km, Desc {descentVelocityMs:F0} m/s" : "";
+                flightStatus = $"En tránsito ({modeTag}) hacia {targetBody.bodyName}... ({(flightProgress * 100f):F1}%){descTag}";
             }
 
             // Telemetría matemática exacta
             currentDistanceCoveredKm = totalDistance * flightProgress;
-            currentRemainingDistanceKm = totalDistance * (1.0 - flightProgress);
-            flightElapsedTimeEarth = calc.travelTimeEarthSeconds * flightProgress;
-            flightElapsedTimeShip = calc.travelTimeShipSeconds * flightProgress;
-            currentVelocityKms = calc.maxVelocityKms;
+            currentRemainingDistanceKm = totalDistance * (1.0 - flightProgress) + lateralDriftKm;
+            flightElapsedTimeShip = flightElapsedTimeEarth / Math.Max(1.0, calc.lorentzGamma);
+            currentVelocityKms = calc.maxVelocityKms * effectiveThrottle;
             currentLorentzGamma = calc.lorentzGamma;
-            currentGForce = calc.feltGForce;
+            currentGForce = calc.feltGForce * effectiveThrottle;
 
             if (selectedPropulsion == PropulsionMode.Chemical || selectedPropulsion == PropulsionMode.Antimatter)
             {
-                // El combustible total embarcado incluye el margen/sobrecarga del usuario (ej. 120%)
-                double totalLoadedFuelKg = calc.fuelMassKg * (shipConfig.fuelLoadingPercentage / 100.0);
-                // El consumo en vuelo quema el propelente necesario para la misión
-                double consumedTripFuelKg = calc.fuelMassKg * Mathf.Clamp01(flightProgress);
+                // El sobreempuje (>100%) o mezcla rica (>102%) penaliza el gasto de combustible
+                float burnFactor = Mathf.Max(effectiveThrottle, mixtureFactor);
+                if (burnFactor > 1.02f && !fuelExhausted)
+                {
+                    double baseBurnRate = calc.fuelMassKg / totalEarthTime;
+                    extraManualFuelBurnKg += baseBurnRate * (burnFactor * burnFactor - 1.0) * dtEarth;
+                }
+                if (isSolidLandingTarget && isAutopilotEnabled && flightProgress >= 0.86f && !fuelExhausted)
+                {
+                    // Retrofrenado terminal de alunizaje consume margen adicional
+                    double retroRate = (calc.fuelMassKg / totalEarthTime) * 0.35;
+                    extraManualFuelBurnKg += retroRate * dtEarth;
+                }
+                double consumedTripFuelKg = calc.fuelMassKg * Mathf.Clamp01(flightProgress) + extraManualFuelBurnKg;
                 currentRemainingFuelKg = Math.Max(0.0, totalLoadedFuelKg - consumedTripFuelKg);
+                fuelExhausted = currentRemainingFuelKg <= 0.001;
             }
             else
             {
@@ -770,7 +983,8 @@ namespace Alcubierre
             double distSunKm = SpaceConstants.KmPerAU * Math.Max(0.1, (distToSun / 14.0));
 
             survivalSystem.UpdateSurvivalTick(
-                Time.deltaTime * timeWarpMultiplier,
+                Time.deltaTime,
+                dtEarth,
                 flightProgress,
                 currentVelocityKms,
                 calc.velocityFractionC,
@@ -784,8 +998,28 @@ namespace Alcubierre
                 insideAsteroidBelt,
                 insidePulsarBeam,
                 insideBlackHoleAccretion,
-                currentHazardName
+                currentHazardName,
+                cabinPressureKpa,
+                oxygenPercent,
+                coolingPowerPct,
+                shieldPowerPct,
+                reactorMixturePct
             );
+
+            if (!isAutopilotEnabled)
+            {
+                survivalSystem.ApplyManualFlightRisks(
+                    Time.deltaTime,
+                    selectedPropulsion,
+                    manualThrottlePct,
+                    courseDeviationDeg,
+                    pitchDeviationDeg,
+                    lateralDriftKm,
+                    totalDistance,
+                    fuelExhausted,
+                    coolingPowerPct
+                );
+            }
 
             // Transmitir sacudida catastrófica a la cabina si está en secuencia de explosión
             if (cockpitManager != null)
@@ -889,7 +1123,7 @@ namespace Alcubierre
                 warpBubbleVisual.SetActive(showWarp);
                 if (showWarp)
                 {
-                    float pulse = 1.0f + 0.15f * Mathf.Sin(Time.time * (8f * Mathf.Max(1f, timeWarpMultiplier)));
+                    float pulse = 1.0f + 0.15f * Mathf.Sin(Time.time * 8f);
                     warpBubbleVisual.transform.localScale = Vector3.one * (1.6f * pulse);
                 }
             }
@@ -899,9 +1133,19 @@ namespace Alcubierre
         {
             if (targetBody == null) return;
             survivalSystem.Reset();
+            isMissionSuccessModalOpen = false;
             isFlying = true;
             isRewinding = false;
             flightProgress = 0f;
+            flightElapsedTimeEarth = 0.0;
+            flightElapsedTimeShip = 0.0;
+            courseDeviationDeg = 0f;
+            pitchDeviationDeg = 0f;
+            lateralDriftKm = 0.0;
+            extraManualFuelBurnKg = 0.0;
+            manualThrottlePct = 100f;
+            landingAltitudeKm = 0.0;
+            descentVelocityMs = 0.0;
             flightStatus = $"Iniciando trayectoria hacia {targetBody.bodyName} vía {selectedPropulsion}...";
 
             if (shipTrail != null) shipTrail.Clear();
@@ -931,6 +1175,7 @@ namespace Alcubierre
         {
             isFlying = false;
             isRewinding = false;
+            isMissionSuccessModalOpen = false;
             launchCountdownTimer = -1f;
             launchBannerFadeTimer = 0f;
             isInspectingDashboard = false;
@@ -945,6 +1190,18 @@ namespace Alcubierre
             if (targetBody != null) currentRemainingDistanceKm = targetBody.distanceFromEarthKm;
             flightElapsedTimeEarth = 0.0;
             flightElapsedTimeShip = 0.0;
+            courseDeviationDeg = 0f;
+            pitchDeviationDeg = 0f;
+            lateralDriftKm = 0.0;
+            extraManualFuelBurnKg = 0.0;
+            manualThrottlePct = 100f;
+            cabinPressureKpa = 101.3f;
+            oxygenPercent = 21.0f;
+            coolingPowerPct = 100f;
+            shieldPowerPct = 100f;
+            reactorMixturePct = 100f;
+            landingAltitudeKm = 0.0;
+            descentVelocityMs = 0.0;
             flightStatus = "En órbita terrestre, trayectoria en reposo.";
 
             if (targetBody != null && (selectedPropulsion == PropulsionMode.Chemical || selectedPropulsion == PropulsionMode.Antimatter))
@@ -993,7 +1250,7 @@ namespace Alcubierre
                 Color targetColor = (fullCosmosData != null && index >= 0 && index < fullCosmosData.Length)
                     ? fullCosmosData[index].color
                     : targetBody.orbitColor;
-                cockpitManager.SetTargetDestination(targetBody.bodyName, targetColor);
+                cockpitManager.SetTargetDestination(targetBody.bodyName, targetColor, targetBody.canLandOnSurface);
             }
 
             if (!isFlying)
@@ -1625,7 +1882,7 @@ namespace Alcubierre
             float scaleX = (float)Screen.width / targetW;
             float scaleY = (float)Screen.height / targetH;
             float scale = Mathf.Min(scaleX, scaleY);
-            if (scale < 0.45f) scale = 0.45f;
+            if (scale < 0.15f) scale = 0.15f;
 
             float offsetX = (Screen.width - targetW * scale) * 0.5f;
             float offsetY = (Screen.height - targetH * scale) * 0.5f;
@@ -1765,8 +2022,8 @@ namespace Alcubierre
                     GUILayout.Box($"<b>Misión Actual:</b> {originBodyName} ➔ <color=cyan>{targetBody.bodyName}</color>\n" +
                                   $"<b>Distancia:</b> {SpaceConstants.FormatDistance(targetBody.distanceFromEarthKm)}\n" +
                                   $"<b>Modo Activo:</b> {calc.modeName}\n" +
-                                  $"<b>Tiempo Real Físico:</b> <color=yellow>{SpaceConstants.FormatTime(calc.travelTimeEarthSeconds)}</color>\n" +
-                                  $"<b>Duración en Simulación:</b> {GetMissionBaseDurationSeconds():N0} segundos a escala 1x\n" +
+                                  $"<b>Tiempo Real Físico (1x):</b> <color=yellow>{SpaceConstants.FormatTime(calc.travelTimeEarthSeconds)}</color>\n" +
+                                  $"<b>Tiempo Tripulación (τ):</b> {SpaceConstants.FormatTime(calc.travelTimeShipSeconds)}\n" +
                                   $"<b>Propelente Requerido:</b> {calc.fuelMassKg:N0} kg",
                                   presetCardStyle, GUILayout.Height(135));
                 }
@@ -2097,7 +2354,7 @@ namespace Alcubierre
                                   $"• <b>Velocidad Máxima:</b> {calc.maxVelocityKms:N0} km/s ({(calc.velocityFractionC >= 1.0 ? $"{calc.velocityFractionC:F1}c" : $"{(calc.velocityFractionC * 100f):F2}% c")})\n" +
                                   $"• <b>Factor Lorentz gamma:</b> {calc.lorentzGamma:F4} | <b>Fuerzas G Sentidas:</b> {calc.feltGForce:F2} g\n" +
                                   $"• <b>Combustible Requerido:</b> {calc.fuelMassKg:N0} kg | <b>Cargado:</b> {loadedFuelKg:N0} kg\n" +
-                                  $"<i>Duración visual en simulación: {GetMissionBaseDurationSeconds():N0}s a escala 1x (Acelerable con ⏩).</i>",
+                                  $"<i>Tasa 1x = Tiempo Real físico exacto (ajustable con multiplicadores 0.1x a 1Gx en vuelo).</i>",
                                   presetCardStyle, GUILayout.Height(180));
                 }
 
@@ -2174,9 +2431,15 @@ namespace Alcubierre
                 isPaused = (currentUIState == SimulationUIState.Paused);
             }
 
-            if (GUILayout.Button(showHUD ? "👁 Ocultar HUD (H)" : "👁 Ver HUD (H)", buttonSecondaryStyle, GUILayout.Width(140), GUILayout.Height(34)))
+            string hudToggleLabel = (currentPerspective == ViewPerspective.CockpitPOV3D)
+                ? (showFloatingExtraHUD ? "📊 HUD Extra: ON (H)" : "📊 HUD Extra: OFF (H)")
+                : (showHUD ? "👁 Ocultar HUD (H)" : "👁 Ver HUD (H)");
+            if (GUILayout.Button(hudToggleLabel, buttonSecondaryStyle, GUILayout.Width(165), GUILayout.Height(34)))
             {
-                showHUD = !showHUD;
+                if (currentPerspective == ViewPerspective.CockpitPOV3D)
+                    showFloatingExtraHUD = !showFloatingExtraHUD;
+                else
+                    showHUD = !showHUD;
             }
 
             GUI.color = new Color(1f, 0.8f, 0.4f);
@@ -2192,11 +2455,14 @@ namespace Alcubierre
 
             if (!showHUD) return;
 
-            // 1. Barra Central de Control Temporal y Scrubbing Interactivo (1x a 100x, Pausa y Rebobinado)
+            // 1. Barra Central de Control Temporal Real (0.1x a 1Gx, Pausa y Rebobinado)
             DrawTimeControlsBar();
 
-            // 2. Banner Dinámico de Estado y Alertas de Supervivencia (Verde, Ámbar, Rojo, Fallo)
-            DrawAlertBanner();
+            // 2. Banner de Alerta: En Cabina 3D sólo emerge si hay Advertencia/Crítico/Fallo (lo nominal vive en las pantallas 3D de la nave)
+            if (currentPerspective == ViewPerspective.TacticalMap2D || survivalSystem.currentAlert != AlertLevel.Nominal || showFloatingExtraHUD)
+            {
+                DrawAlertBanner();
+            }
 
             // 3. Renderizado según perspectiva activa
             if (currentPerspective == ViewPerspective.CockpitPOV3D)
@@ -2208,26 +2474,68 @@ namespace Alcubierre
                 DrawTacticalMap2DUI();
             }
 
-            // 4. Cuenta regresiva y anuncio de despegue cinemático
+            // 4. Banner de llegada al destino con acceso directo a desembarco
+            if (isMissionSuccessModalOpen && !survivalSystem.isMissionFailed)
+            {
+                DrawArrivalBanner();
+            }
+
+            // 5. Cuenta regresiva y anuncio de despegue cinemático
             if (launchCountdownTimer > 0f || launchBannerFadeTimer > 0f)
             {
                 DrawLaunchCountdownOverlay();
             }
         }
 
+        private void DrawArrivalBanner()
+        {
+            float w = 780f;
+            float h = 112f;
+            float x = (1920f - w) * 0.5f;
+            float y = 152f;
+            GUI.Box(new Rect(x, y, w, h), "", panelBoxStyle);
+            GUI.DrawTexture(new Rect(x, y, w, 5), texAlertGreen);
+            GUILayout.BeginArea(new Rect(x + 20, y + 12, w - 40, h - 22));
+            GUILayout.Label($"<b>🎯 {flightStatus}</b>", headerStyle);
+            GUILayout.Space(6);
+            GUILayout.BeginHorizontal();
+            bool isOut = cockpitManager != null && cockpitManager.IsDisembarked;
+            GUI.color = new Color(0.25f, 1f, 0.65f);
+            string extLabel = isOut ? "🚀 Volver al Interior de la Nave (F)" : "🚪 Bajar a Explorar Nave / Superficie (F)";
+            if (GUILayout.Button(extLabel, buttonPrimaryStyle, GUILayout.Height(36)))
+            {
+                if (cockpitManager != null)
+                {
+                    if (isOut) cockpitManager.BoardShip(false);
+                    else cockpitManager.DisembarkShip();
+                }
+            }
+            GUI.color = Color.white;
+            if (GUILayout.Button("↺ Reiniciar en Tierra (R)", buttonSecondaryStyle, GUILayout.Width(210), GUILayout.Height(36)))
+            {
+                ResetToEarth();
+            }
+            if (GUILayout.Button("✖ Cerrar", buttonSecondaryStyle, GUILayout.Width(100), GUILayout.Height(36)))
+            {
+                isMissionSuccessModalOpen = false;
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.EndArea();
+        }
+
         /// <summary>
-        /// Barra superior centrada para manipular la escala de tiempo, pausar, rebobinar o fregar la trayectoria.
+        /// Barra superior centrada para manipular la tasa de tiempo física real (0.1x a 1Gx), pausar, rebobinar o fregar la trayectoria.
         /// </summary>
         private void DrawTimeControlsBar()
         {
-            GUI.Box(new Rect(360, 58, 1200, 48), "", telemetryCardStyle);
-            GUILayout.BeginArea(new Rect(375, 63, 1170, 38));
+            GUI.Box(new Rect(180, 56, 1560, 48), "", telemetryCardStyle);
+            GUILayout.BeginArea(new Rect(194, 61, 1532, 38));
             GUILayout.BeginHorizontal();
 
             // Botón Rebobinar
             GUI.color = isRewinding ? new Color(1f, 0.5f, 0.1f) : Color.white;
-            string rewindText = isRewinding ? "⏪ REBOBINANDO..." : "⏪ Rebobinar";
-            if (GUILayout.Button(rewindText, buttonSecondaryStyle, GUILayout.Width(140), GUILayout.Height(30)))
+            string rewindText = isRewinding ? "⏪ REBOBINANDO" : "⏪ Rebobinar";
+            if (GUILayout.Button(rewindText, buttonSecondaryStyle, GUILayout.Width(115), GUILayout.Height(30)))
             {
                 isRewinding = !isRewinding;
                 if (isRewinding) isFlying = true;
@@ -2235,41 +2543,51 @@ namespace Alcubierre
             GUI.color = Color.white;
 
             // Botón Play / Pausa
-            if (GUILayout.Button(isPaused ? "▶" : "⏸", buttonSecondaryStyle, GUILayout.Width(45), GUILayout.Height(30)))
+            if (GUILayout.Button(isPaused ? "▶" : "⏸", buttonSecondaryStyle, GUILayout.Width(40), GUILayout.Height(30)))
             {
                 isPaused = !isPaused;
                 currentUIState = isPaused ? SimulationUIState.Paused : SimulationUIState.InFlight;
             }
 
-            // Botones de aceleración temporal
-            float[] speeds = new float[] { 1f, 2f, 5f, 10f, 25f, 50f, 100f };
+            // Multiplicadores de tasa temporal física real (1x = 1s/s)
+            double[] speeds = new double[] { 0.1, 1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0, 10000000.0, 100000000.0, 1000000000.0 };
             for (int s = 0; s < speeds.Length; s++)
             {
-                float sp = speeds[s];
-                bool isCurSpeed = Mathf.Approximately(timeWarpMultiplier, sp);
+                double sp = speeds[s];
+                bool isCurSpeed = Math.Abs(timeWarpMultiplier - sp) < 0.01 * sp;
                 GUI.color = isCurSpeed ? Color.cyan : Color.white;
-                if (GUILayout.Button($"{sp:F0}x", buttonSecondaryStyle, GUILayout.Width(42), GUILayout.Height(30)))
+                string lbl = CockpitDiegeticUI.FormatCompactMult(sp);
+                if (GUILayout.Button(lbl, buttonSecondaryStyle, GUILayout.Width(54), GUILayout.Height(30)))
                 {
                     timeWarpMultiplier = sp;
                 }
             }
             GUI.color = Color.white;
 
-            GUILayout.Space(10);
-            GUILayout.Label("<b>Línea de Tiempo:</b>", smallStyle, GUILayout.Width(105));
+            GUILayout.Space(8);
+            GUILayout.Label($"<b>Tasa:</b> <color=cyan>{CockpitDiegeticUI.FormatTimeRate(timeWarpMultiplier)}</color>", smallStyle, GUILayout.Width(195));
 
             // Slider interactivo de scrubbing
+            double totalEarth = GetPhysicalTotalDurationSeconds();
             float curProg = flightProgress;
-            float scrubProg = GUILayout.HorizontalSlider(curProg, 0f, 1f, GUILayout.Width(220));
+            float scrubProg = GUILayout.HorizontalSlider(curProg, 0f, 1f, GUILayout.Width(165));
             if (Mathf.Abs(scrubProg - curProg) > 0.002f)
             {
                 flightProgress = scrubProg;
+                flightElapsedTimeEarth = totalEarth * scrubProg;
+                FlightCalculation calcScrub = (targetBody != null)
+                    ? PropulsionPhysics.CalculateTrip(selectedPropulsion, targetBody.distanceFromEarthKm, shipConfig.GetTotalDryMassKg(), shipConfig.fuelLoadingPercentage)
+                    : default;
+                flightElapsedTimeShip = flightElapsedTimeEarth / Math.Max(1.0, calcScrub.lorentzGamma);
+                if (targetBody != null)
+                {
+                    currentDistanceCoveredKm = targetBody.distanceFromEarthKm * scrubProg;
+                    currentRemainingDistanceKm = targetBody.distanceFromEarthKm * (1.0 - scrubProg);
+                }
             }
 
             GUILayout.Space(6);
-            float baseDuration = GetMissionBaseDurationSeconds();
-            float curSec = flightProgress * baseDuration;
-            GUILayout.Label($"<b>{curSec:F1}s / {baseDuration:F0}s</b> ({(flightProgress * 100f):F0}%)", smallStyle, GUILayout.Width(130));
+            GUILayout.Label($"<b>{SpaceConstants.FormatTime(flightElapsedTimeEarth)} / {SpaceConstants.FormatTime(totalEarth)}</b> ({(flightProgress * 100f):F1}%)", smallStyle, GUILayout.Width(250));
 
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
@@ -2314,9 +2632,314 @@ namespace Alcubierre
         }
 
         /// <summary>
-        /// Renderizado de telemetría y salud del vehículo en el modo Cabina 3D POV.
+        /// Renderizado integrado de controles de la nave en el modo 3D POV.
+        /// Las estadísticas principales se visualizan directamente en las pantallas 3D integradas de la nave;
+        /// el panel flotante lateral sólo aparece si el usuario activa 'HUD Extra (H)'.
         /// </summary>
         private void DrawCockpitPOVUI()
+        {
+            if (showFloatingExtraHUD)
+            {
+                DrawFloatingExtraTelemetryCards();
+            }
+
+            bool isDisembarked = cockpitManager != null && cockpitManager.IsDisembarked;
+            bool isMoving = cockpitManager != null && cockpitManager.IsFreeMoving;
+            ShipZone curZone = cockpitManager != null ? cockpitManager.currentZone : ShipZone.Bridge;
+
+            float dockH = !isAutopilotEnabled ? 134f : 96f;
+            float dockY = 1072f - dockH;
+
+            // Dock inferior compacto integrado de Mandos de Nave, Zonas, Desembarco y Piloto Auto/Manual
+            GUI.Box(new Rect(90, dockY, 1740, dockH), "", telemetryCardStyle);
+            GUILayout.BeginArea(new Rect(106, dockY + 6, 1708, dockH - 10));
+
+            // FILA 1: Exploración de Zonas de la Nave, Movimiento Libre y Desembarco
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("<b>🛸 ZONAS DE LA NAVE:</b>", smallStyle, GUILayout.Width(145), GUILayout.Height(32));
+
+            string z2Label = selectedPropulsion switch
+            {
+                PropulsionMode.WarpDrive => "2. Observatorio Cuántico",
+                PropulsionMode.Antimatter => "2. Corredor Radiológico",
+                _ => "2. Módulo Habitacional"
+            };
+            string z3Label = selectedPropulsion switch
+            {
+                PropulsionMode.WarpDrive => "3. Anillos Casimir & Esclusa",
+                PropulsionMode.Antimatter => "3. Reactor p-p̄ & Esclusa",
+                _ => "3. Turbobombas & Esclusa"
+            };
+
+            GUI.color = (curZone == ShipZone.Bridge && !isDisembarked) ? Color.cyan : Color.white;
+            if (GUILayout.Button("1. Puente de Mando", buttonSecondaryStyle, GUILayout.Width(175), GUILayout.Height(32)))
+            {
+                isInspectingDashboard = false;
+                if (cockpitManager != null) cockpitManager.VisitZone(ShipZone.Bridge);
+            }
+
+            GUI.color = (curZone == ShipZone.MidDeck && !isDisembarked) ? Color.cyan : Color.white;
+            if (GUILayout.Button(z2Label, buttonSecondaryStyle, GUILayout.Width(210), GUILayout.Height(32)))
+            {
+                isInspectingDashboard = false;
+                if (cockpitManager != null) cockpitManager.VisitZone(ShipZone.MidDeck);
+            }
+
+            GUI.color = (curZone == ShipZone.Engineering && !isDisembarked) ? Color.cyan : Color.white;
+            if (GUILayout.Button(z3Label, buttonSecondaryStyle, GUILayout.Width(220), GUILayout.Height(32)))
+            {
+                isInspectingDashboard = false;
+                if (cockpitManager != null) cockpitManager.VisitZone(ShipZone.Engineering);
+            }
+
+            GUILayout.Space(10);
+
+            GUI.color = isMoving ? new Color(0.35f, 1f, 0.55f) : Color.white;
+            string moveText = isMoving ? "🚶 Moverse: ACTIVO (Clic/WASD)" : "🚶 Moverse en Nave (M)";
+            if (GUILayout.Button(moveText, buttonSecondaryStyle, GUILayout.Width(240), GUILayout.Height(32)))
+            {
+                isInspectingDashboard = false;
+                if (cockpitManager != null) cockpitManager.ToggleMoveMode();
+            }
+
+            GUI.color = isDisembarked ? new Color(1f, 0.72f, 0.25f) : new Color(0.25f, 0.92f, 1f);
+            string disembarkText = isDisembarked ? "🚀 Subir a la Nave (F)" : "🚪 Bajar de la Nave (F)";
+            if (GUILayout.Button(disembarkText, buttonPrimaryStyle, GUILayout.Width(210), GUILayout.Height(32)))
+            {
+                isInspectingDashboard = false;
+                if (cockpitManager != null)
+                {
+                    if (isDisembarked) cockpitManager.BoardShip(false);
+                    else cockpitManager.DisembarkShip();
+                }
+            }
+
+            GUI.color = Color.white;
+            GUILayout.FlexibleSpace();
+            string curZoneDesc = cockpitManager != null ? cockpitManager.GetCurrentZoneDisplayName() : "Puente";
+            GUILayout.Label($"<b>Ubicación:</b> <color=cyan>{curZoneDesc}</color>", smallStyle, GUILayout.Width(250));
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(6);
+
+            // FILA 2: Controles de Cabina, Piloto Automático/Manual y Subsistemas Integrados
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("🔭 Vista Frontal", buttonSecondaryStyle, GUILayout.Width(135), GUILayout.Height(32)))
+            {
+                isInspectingDashboard = false;
+                if (cockpitManager != null) cockpitManager.LookForward();
+            }
+
+            GUI.color = isInspectingDashboard ? Color.cyan : Color.white;
+            if (GUILayout.Button("🎛️ Consola (I)", buttonSecondaryStyle, GUILayout.Width(140), GUILayout.Height(32)))
+            {
+                isInspectingDashboard = !isInspectingDashboard;
+                if (cockpitManager != null)
+                {
+                    if (isInspectingDashboard) cockpitManager.LookAtDashboard();
+                    else cockpitManager.LookForward();
+                }
+            }
+
+            GUI.color = isAutopilotEnabled ? new Color(0.3f, 0.95f, 1f) : new Color(1f, 0.72f, 0.2f);
+            string pilotBtnText = isAutopilotEnabled ? "🤖 Piloto: AUTOMÁTICO (P)" : "🕹️ Piloto: MANUAL (P)";
+            if (GUILayout.Button(pilotBtnText, buttonPrimaryStyle, GUILayout.Width(215), GUILayout.Height(32)))
+            {
+                isAutopilotEnabled = !isAutopilotEnabled;
+            }
+            GUI.color = Color.white;
+
+            if (selectedPropulsion == PropulsionMode.WarpDrive)
+            {
+                if (GUILayout.Button("⚡ Armonizar Casimir", buttonSecondaryStyle, GUILayout.Width(185), GUILayout.Height(32)))
+                {
+                    survivalSystem.warpBubbleStabilityPct = 100f;
+                    survivalSystem.activeAlertMessage = "⚡ Frecuencia Casimir armonizada al 100%.";
+                }
+            }
+            else
+            {
+                if (GUILayout.Button("💨 Purgar / Refrigerar", buttonSecondaryStyle, GUILayout.Width(185), GUILayout.Height(32)))
+                {
+                    survivalSystem.PurgeCryoValves();
+                }
+            }
+
+            string ismText = survivalSystem.isISMDeflectorActive ? "🛡️ Escudo ISM: [ON]" : "🛡️ Escudo ISM: [OFF]";
+            GUI.color = survivalSystem.isISMDeflectorActive ? Color.cyan : Color.white;
+            if (GUILayout.Button(ismText, buttonSecondaryStyle, GUILayout.Width(168), GUILayout.Height(32)))
+            {
+                survivalSystem.ToggleISMDeflector();
+            }
+            GUI.color = Color.white;
+
+            if (GUILayout.Button("🗺️ Mapa Táctico 2D (V)", buttonPrimaryStyle, GUILayout.Width(175), GUILayout.Height(32)))
+            {
+                TogglePerspective();
+            }
+
+            GUI.color = showSubsystemControls ? Color.cyan : new Color(0.95f, 0.85f, 0.4f);
+            if (GUILayout.Button("⚙️ Variables / O₂", buttonSecondaryStyle, GUILayout.Width(160), GUILayout.Height(32)))
+            {
+                showSubsystemControls = !showSubsystemControls;
+            }
+            GUI.color = Color.white;
+
+            GUILayout.FlexibleSpace();
+            string hintText = isDisembarked
+                ? "🖱️ <i>Clic en nave o F: Subir | Clic suelo: Caminar | T/G: EVA</i>"
+                : (isMoving
+                    ? "🖱️ <i>Clic: Ir a punto | Arrastre/Q/E: Girar | WASD: Caminar | M: Sentarse</i>"
+                    : (!isAutopilotEnabled
+                        ? "🕹️ <i>Manual: Q/E/Flechas = Virar | Shift/Ctrl = Empuje (0-180%) | P = Auto</i>"
+                        : "🖱️ <i>Clic suelo/puerta: Ir | Arrastre: Mirar | P: Control Manual</i>"));
+            GUILayout.Label(hintText, smallStyle);
+            GUILayout.EndHorizontal();
+
+            // FILA 3 (solo en Piloto Manual): Mandos de timón directo, empuje (hasta 180%) y estado de riesgo
+            if (!isAutopilotEnabled)
+            {
+                GUILayout.Space(6);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("<b>🕹️ TIMÓN MANUAL:</b>", smallStyle, GUILayout.Width(135), GUILayout.Height(30));
+
+                if (GUILayout.Button("◀ Virar -5°", buttonSecondaryStyle, GUILayout.Width(105), GUILayout.Height(30))) ApplyManualSteer(-5f, 0f);
+                if (GUILayout.Button("▶ Virar +5°", buttonSecondaryStyle, GUILayout.Width(105), GUILayout.Height(30))) ApplyManualSteer(5f, 0f);
+                if (GUILayout.Button("▲ Subir +4°", buttonSecondaryStyle, GUILayout.Width(105), GUILayout.Height(30))) ApplyManualSteer(0f, 4f);
+                if (GUILayout.Button("▼ Bajar -4°", buttonSecondaryStyle, GUILayout.Width(105), GUILayout.Height(30))) ApplyManualSteer(0f, -4f);
+
+                GUILayout.Space(10);
+                if (GUILayout.Button("🔥 Empuje -15%", buttonSecondaryStyle, GUILayout.Width(120), GUILayout.Height(30)))
+                    manualThrottlePct = Mathf.Clamp(manualThrottlePct - 15f, 0f, 180f);
+
+                GUI.color = manualThrottlePct > 105f ? new Color(1f, 0.45f, 0.25f) : Color.cyan;
+                GUILayout.Label($"<b>Empuje: {manualThrottlePct:F0}%</b>", smallStyle, GUILayout.Width(112), GUILayout.Height(30));
+                GUI.color = Color.white;
+
+                if (GUILayout.Button("🔥 Empuje +15%", buttonSecondaryStyle, GUILayout.Width(120), GUILayout.Height(30)))
+                    manualThrottlePct = Mathf.Clamp(manualThrottlePct + 15f, 0f, 180f);
+
+                GUILayout.Space(8);
+                if (GUILayout.Button("🤖 Corregir con Auto", buttonPrimaryStyle, GUILayout.Width(155), GUILayout.Height(30)))
+                    isAutopilotEnabled = true;
+
+                GUILayout.FlexibleSpace();
+                bool isLandingSeq = (targetBody != null && targetBody.canLandOnSurface && selectedPropulsion == PropulsionMode.Chemical && flightProgress >= 0.86f);
+                bool highRisk = Mathf.Abs(courseDeviationDeg) > 14f || Mathf.Abs(pitchDeviationDeg) > 14f || manualThrottlePct > 105f || (isLandingSeq && descentVelocityMs > 25.0);
+                GUI.color = highRisk ? new Color(1f, 0.65f, 0.2f) : Color.white;
+                string riskStr = isLandingSeq
+                    ? $"<b>Descenso: {landingAltitudeKm:N1} km | {descentVelocityMs:F1} m/s | Desvío: {courseDeviationDeg:+0;-0;0}°</b>"
+                    : $"<b>Desvío: {courseDeviationDeg:+0.0;-0.0;0.0}° / {pitchDeviationDeg:+0.0;-0.0;0.0}° | Deriva: {lateralDriftKm:N0} km</b>";
+                GUILayout.Label(riskStr, smallStyle);
+                GUI.color = Color.white;
+                GUILayout.EndHorizontal();
+            }
+
+            GUILayout.EndArea();
+
+            // Botón flotante SIEMPRE visible en exterior para asegurar retorno inmediato a la nave
+            if (isDisembarked && !survivalSystem.isMissionFailed)
+            {
+                float boardY = isMissionSuccessModalOpen ? 272f : 154f;
+                float boardW = 540f;
+                float boardX = (1920f - boardW) * 0.5f;
+                GUI.Box(new Rect(boardX, boardY, boardW, 48f), "", panelBoxStyle);
+                GUI.color = new Color(0.25f, 1f, 0.62f);
+                if (GUI.Button(new Rect(boardX + 10f, boardY + 6f, boardW - 20f, 36f), "🚀 VOLVER / SUBIR A LA NAVE (F)  [o clic directo sobre el casco]", buttonPrimaryStyle))
+                {
+                    if (cockpitManager != null) cockpitManager.BoardShip(false);
+                }
+                GUI.color = Color.white;
+            }
+
+            // Panel interactivo de Variables Físicas & Soporte Vital (O₂, Presión, Empuje, Refrigeración, Escudo, Mezcla)
+            if (showSubsystemControls)
+            {
+                DrawSubsystemControlsDrawer(dockY);
+            }
+        }
+
+        private void DrawSubsystemControlsDrawer(float dockY)
+        {
+            float w = 590f;
+            float h = 335f;
+            float x = 1240f;
+            float y = dockY - h - 10f;
+            GUI.Box(new Rect(x, y, w, h), "", panelBoxStyle);
+            GUI.DrawTexture(new Rect(x, y, w, 4f), texBarCyan);
+            GUILayout.BeginArea(new Rect(x + 14f, y + 10f, w - 28f, h - 18f));
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("<b>⚙️ VARIABLES FÍSICAS DE CABINA Y REACTOR</b>", headerStyle);
+            if (GUILayout.Button("↺ Nominal", buttonSecondaryStyle, GUILayout.Width(95), GUILayout.Height(26)))
+            {
+                cabinPressureKpa = 101.3f;
+                oxygenPercent = 21.0f;
+                coolingPowerPct = 100f;
+                shieldPowerPct = 100f;
+                reactorMixturePct = 100f;
+                manualThrottlePct = 100f;
+            }
+            if (GUILayout.Button("✖", buttonSecondaryStyle, GUILayout.Width(32), GUILayout.Height(26)))
+            {
+                showSubsystemControls = false;
+            }
+            GUILayout.EndHorizontal();
+
+            float pO2 = cabinPressureKpa * (oxygenPercent / 100f);
+            string pO2Color = pO2 < 12f ? "red" : (pO2 < 16f ? "yellow" : "lime");
+            GUILayout.Label($"<b>Presión Parcial de Oxígeno (pO₂):</b> <color={pO2Color}>{pO2:F1} kPa</color>  |  <b>Estrés Térmico:</b> {(survivalSystem.engineThermalStressPct > 80f ? "<color=red>" : "<color=cyan>")}{survivalSystem.engineThermalStressPct:F1}%</color>", smallStyle);
+            GUILayout.Space(6);
+
+            DrawVariableRow("Presión Cabina", $"{cabinPressureKpa:F1} kPa", ref cabinPressureKpa, -10f, 10f, 30f, 150f);
+            DrawVariableRow("Concentración O₂", $"{oxygenPercent:F1} %", ref oxygenPercent, -3f, 3f, 12f, 40f);
+            DrawVariableRow("Refrigeración", $"{coolingPowerPct:F0} %", ref coolingPowerPct, -15f, 15f, 20f, 150f);
+            DrawVariableRow("Potencia Escudo", $"{shieldPowerPct:F0} %", ref shieldPowerPct, -15f, 15f, 0f, 150f);
+            DrawVariableRow("Mezcla Reactor", $"{reactorMixturePct:F0} %", ref reactorMixturePct, -10f, 10f, 70f, 130f);
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"<b>Empuje / Acelerador:</b> <color={(manualThrottlePct > 105f ? "orange" : "cyan")}>{manualThrottlePct:F0}%</color>", smallStyle, GUILayout.Width(215), GUILayout.Height(26));
+            if (GUILayout.Button("− 15%", buttonSecondaryStyle, GUILayout.Width(65), GUILayout.Height(26)))
+            {
+                isAutopilotEnabled = false;
+                manualThrottlePct = Mathf.Clamp(manualThrottlePct - 15f, 0f, 180f);
+            }
+            float newThr = GUILayout.HorizontalSlider(manualThrottlePct, 0f, 180f, GUILayout.Width(175));
+            if (Mathf.Abs(newThr - manualThrottlePct) > 0.5f)
+            {
+                isAutopilotEnabled = false;
+                manualThrottlePct = newThr;
+            }
+            if (GUILayout.Button("+ 15%", buttonSecondaryStyle, GUILayout.Width(65), GUILayout.Height(26)))
+            {
+                isAutopilotEnabled = false;
+                manualThrottlePct = Mathf.Clamp(manualThrottlePct + 15f, 0f, 180f);
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(4);
+            GUILayout.Label("<i><color=#AABBCC>Riesgos reales: pO₂ &lt; 9.5 kPa (Hipoxia letal), O₂ &gt; 30% + calor (Incendio), Empuje &gt; 105% o Refrig. baja (Explosión térmica / Agotar propelente).</color></i>", smallStyle);
+            GUILayout.EndArea();
+        }
+
+        private void DrawVariableRow(string label, string valText, ref float val, float stepDown, float stepUp, float minVal, float maxVal)
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"<b>{label}:</b> <color=cyan>{valText}</color>", smallStyle, GUILayout.Width(215), GUILayout.Height(26));
+            if (GUILayout.Button("−", buttonSecondaryStyle, GUILayout.Width(65), GUILayout.Height(26)))
+            {
+                val = Mathf.Clamp(val + stepDown, minVal, maxVal);
+            }
+            val = GUILayout.HorizontalSlider(val, minVal, maxVal, GUILayout.Width(175));
+            if (GUILayout.Button("+", buttonSecondaryStyle, GUILayout.Width(65), GUILayout.Height(26)))
+            {
+                val = Mathf.Clamp(val + stepUp, minVal, maxVal);
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.Space(4);
+        }
+
+        private void DrawFloatingExtraTelemetryCards()
         {
             // Tarjeta Superior: Telemetría de Vuelo y Astrodinámica
             Rect cardRect = new Rect(1410, 60, 485, 420);
@@ -2419,59 +3042,6 @@ namespace Alcubierre
             GUILayout.Label($"• <b>{fuelParamName}:</b> {shipConfig.fuelLoadingPercentage:F0}% ({fuelNote})", bodyStyle);
 
             GUILayout.EndArea();
-
-            // Barra inferior interactiva de Controles de Cabina 3D POV
-            GUI.Box(new Rect(260, 1018, 1400, 52), "", telemetryCardStyle);
-            GUILayout.BeginArea(new Rect(275, 1024, 1370, 40));
-            GUILayout.BeginHorizontal();
-
-            if (GUILayout.Button("🔭 Mirar al Frente", buttonSecondaryStyle, GUILayout.Width(170), GUILayout.Height(32)))
-            {
-                isInspectingDashboard = false;
-                if (cockpitManager != null) cockpitManager.LookForward();
-            }
-
-            GUI.color = isInspectingDashboard ? Color.cyan : Color.white;
-            if (GUILayout.Button("🎛️ Diales y Tanques", buttonSecondaryStyle, GUILayout.Width(180), GUILayout.Height(32)))
-            {
-                isInspectingDashboard = !isInspectingDashboard;
-                if (cockpitManager != null)
-                {
-                    if (isInspectingDashboard) cockpitManager.LookAtDashboard();
-                    else cockpitManager.LookForward();
-                }
-            }
-            GUI.color = Color.white;
-
-            if (GUILayout.Button("💨 Purgar Válvulas Criogénicas", buttonSecondaryStyle, GUILayout.Width(235), GUILayout.Height(32)))
-            {
-                survivalSystem.PurgeCryoValves();
-            }
-
-            string ismText = survivalSystem.isISMDeflectorActive ? "🛡️ Escudo ISM: [ACTIVO]" : "🛡️ Escudo ISM: [OFF]";
-            GUI.color = survivalSystem.isISMDeflectorActive ? Color.cyan : Color.white;
-            if (GUILayout.Button(ismText, buttonSecondaryStyle, GUILayout.Width(200), GUILayout.Height(32)))
-            {
-                survivalSystem.ToggleISMDeflector();
-            }
-            GUI.color = Color.white;
-
-            string toggleText = "🗺️ Mapa Táctico 2D (V)";
-            if (GUILayout.Button(toggleText, buttonPrimaryStyle, GUILayout.Width(200), GUILayout.Height(32)))
-            {
-                TogglePerspective();
-            }
-
-            GUILayout.FlexibleSpace();
-            GUILayout.Label("🖱️ <i>Arrastrar Clic Der: Mirar | D: Diales | Espacio: Pausa</i>", smallStyle);
-            GUILayout.EndHorizontal();
-            GUILayout.EndArea();
-
-            // 5. Consola Holográfica Interactiva de Diales y Tanques al inspeccionar tablero
-            if (isInspectingDashboard)
-            {
-                DrawDashboardInspectionHUD();
-            }
         }
 
         /// <summary>
@@ -3085,284 +3655,6 @@ namespace Alcubierre
                 GUILayout.Space(4);
                 GUILayout.Label($"<b>{igniteSub}</b>", subtitleStyle);
             }
-
-            GUILayout.EndArea();
-        }
-
-        /// <summary>
-        /// Consola central de inspección holográfica para diales, tanques y estado detallado de subsistemas de cabina.
-        /// Se abre dinámicamente al pulsar '🎛️ Diales y Tanques' o la tecla 'D'.
-        /// </summary>
-        private void DrawDashboardInspectionHUD()
-        {
-            float dashW = 1320f;
-            float dashH = 580f;
-            float dashX = 80f;
-            float dashY = 410f;
-
-            GUI.Box(new Rect(dashX, dashY, dashW, dashH), "", panelBoxStyle);
-
-            GUILayout.BeginArea(new Rect(dashX + 25, dashY + 16, dashW - 50, dashH - 32));
-
-            GUILayout.BeginHorizontal();
-            GUILayout.BeginVertical();
-            GUILayout.Label("🎛️ CONSOLA CENTRAL DE DIALES, TANQUES & INSTRUMENTACIÓN DEL SISTEMA", titleStyle);
-            string subHeader = selectedPropulsion switch
-            {
-                PropulsionMode.Antimatter => "TELEMETRÍA EN TIEMPO REAL: TRAMPA DE PENNING, VACÍO ULTRA-ALTO & CONFINAMIENTO MAGNÉTICO DE PIONES",
-                PropulsionMode.WarpDrive => "TELEMETRÍA EN TIEMPO REAL: CAVIDADES CASIMIR, FLUCTUACIONES DE VACÍO (ρ < 0) & TENSORES DE CURVATURA",
-                _ => "TELEMETRÍA EN TIEMPO REAL: DINÁMICA DE TANQUES CRIOGÉNICOS, CÁMARA DE COMBUSTIÓN & TURBOBOMBAS"
-            };
-            GUILayout.Label(subHeader, subtitleStyle);
-            GUILayout.EndVertical();
-
-            GUILayout.FlexibleSpace();
-
-            GUI.color = new Color(0.3f, 0.8f, 1f);
-            if (GUILayout.Button("🔭 CERRAR INSPECCIÓN (Esc / D)", buttonSecondaryStyle, GUILayout.Width(240), GUILayout.Height(40)))
-            {
-                isInspectingDashboard = false;
-                if (cockpitManager != null) cockpitManager.LookForward();
-            }
-            GUI.color = Color.white;
-            GUILayout.EndHorizontal();
-
-            GUILayout.Space(12);
-
-            FlightCalculation calc = (targetBody != null)
-                ? PropulsionPhysics.CalculateTrip(selectedPropulsion, targetBody.distanceFromEarthKm, shipConfig.GetTotalDryMassKg(), shipConfig.fuelLoadingPercentage)
-                : default;
-            float fuelFraction = (calc.fuelMassKg > 0.0) ? Mathf.Clamp01((float)(currentRemainingFuelKg / calc.fuelMassKg)) : 1.0f;
-
-            float colW = (dashW - 50 - 45) / 4f;
-            GUILayout.BeginHorizontal();
-
-            // COLUMNA 1: TANQUES Y DEPÓSITOS
-            GUILayout.BeginVertical(presetCardStyle, GUILayout.Width(colW), GUILayout.Height(450));
-            GUILayout.Label("<b>1. TANQUES & DEPÓSITOS</b>", headerStyle);
-            GUILayout.Space(4);
-
-            if (selectedPropulsion == PropulsionMode.Chemical)
-            {
-                double loxKg = currentRemainingFuelKg * 0.857;
-                double lh2Kg = currentRemainingFuelKg * 0.143;
-
-                GUILayout.Label("<b>Tanque Criogénico LH2 (Hidrógeno):</b>", smallStyle);
-                GUILayout.Label($"• Masa: <b>{lh2Kg:N0} kg</b> ({(fuelFraction * 100f):F1}%)", smallStyle);
-                GUILayout.Label("• Presión: <b>3.22 bar</b> | Temp: <b>20.3 K</b>", smallStyle);
-                Rect b1 = GUILayoutUtility.GetRect(colW - 20, 10);
-                GUI.DrawTexture(b1, texPanelAccent);
-                GUI.DrawTexture(new Rect(b1.x, b1.y, b1.width * fuelFraction, b1.height), texBarCyan);
-
-                GUILayout.Space(8);
-                GUILayout.Label("<b>Tanque Criogénico LOX (Oxígeno):</b>", smallStyle);
-                GUILayout.Label($"• Masa: <b>{loxKg:N0} kg</b> ({(fuelFraction * 100f):F1}%)", smallStyle);
-                GUILayout.Label("• Presión: <b>2.95 bar</b> | Temp: <b>90.2 K</b>", smallStyle);
-                Rect b2 = GUILayoutUtility.GetRect(colW - 20, 10);
-                GUI.DrawTexture(b2, texPanelAccent);
-                GUI.DrawTexture(new Rect(b2.x, b2.y, b2.width * fuelFraction, b2.height), texBarGreen);
-
-                GUILayout.Space(10);
-                GUILayout.Label("• Mezcla Estequiométrica: <b>O/F 6.0:1</b>", smallStyle);
-                GUILayout.Label("• Líneas de Purga: <b>Presurizadas (He)</b>", smallStyle);
-            }
-            else if (selectedPropulsion == PropulsionMode.Antimatter)
-            {
-                GUILayout.Label("<b>Trampa Superconductora Penning:</b>", smallStyle);
-                GUILayout.Label($"• Antiprotones (p̄): <b>{currentRemainingFuelKg:F3} kg</b>", smallStyle);
-                GUILayout.Label($"• Carga Cuántica: <b>{(fuelFraction * 100f):F1}%</b>", smallStyle);
-                Rect b1 = GUILayoutUtility.GetRect(colW - 20, 10);
-                GUI.DrawTexture(b1, texPanelAccent);
-                GUI.DrawTexture(new Rect(b1.x, b1.y, b1.width * fuelFraction, b1.height), texBarCyan);
-
-                GUILayout.Space(8);
-                GUILayout.Label("• Campo Magnético: <b>12.40 Tesla</b>", smallStyle);
-                GUILayout.Label("• Criostato Helio 4: <b>4.20 K</b> (Superfluido)", smallStyle);
-                GUILayout.Label("• Cámara Ultra-Vacío: <b>1.12×10⁻¹² Torr</b>", smallStyle);
-
-                GUILayout.Space(10);
-                GUILayout.Label("<b>Depósito de Hidrógeno Bariónico:</b>", smallStyle);
-                GUILayout.Label("• Conexión Inyector: <b>Presión 4.5 bar</b>", smallStyle);
-            }
-            else
-            {
-                GUILayout.Label("<b>Banco Cuántico Casimir (ρ < 0):</b>", smallStyle);
-                GUILayout.Label($"• Reserva Exótica: <b>{calc.exoticEnergyJoules:E2} J</b>", smallStyle);
-                GUILayout.Label($"• Nivel de Carga: <b>{(fuelFraction * 100f):F1}%</b>", smallStyle);
-                Rect b1 = GUILayoutUtility.GetRect(colW - 20, 10);
-                GUI.DrawTexture(b1, texPanelAccent);
-                GUI.DrawTexture(new Rect(b1.x, b1.y, b1.width * fuelFraction, b1.height), texBarCyan);
-
-                GUILayout.Space(8);
-                GUILayout.Label("<color=#7FD5FF><i>* Masa de reacción expulsada: 0 kg (Propulsión no newtoniana)</i></color>", smallStyle);
-                GUILayout.Space(8);
-                GUILayout.Label("• Separación de Placas: <b>d = 10.0 nm</b>", smallStyle);
-                GUILayout.Label("• Fuerza Atractiva Casimir: <b>-1.30 mN/m²</b>", smallStyle);
-                GUILayout.Label("• Fluctuación de Vacío: <b>Regulada</b>", smallStyle);
-            }
-
-            GUILayout.EndVertical();
-            GUILayout.Space(15);
-
-            // COLUMNA 2: CÁMARA & TOBERA
-            GUILayout.BeginVertical(presetCardStyle, GUILayout.Width(colW), GUILayout.Height(450));
-            GUILayout.Label("<b>2. CÁMARA & TOBERA</b>", headerStyle);
-            GUILayout.Space(4);
-
-            if (selectedPropulsion == PropulsionMode.Chemical)
-            {
-                GUILayout.Label("<b>Turbobombas Principales:</b>", smallStyle);
-                GUILayout.Label("• Turbobomba LH2: <b>34,800 RPM</b>", smallStyle);
-                GUILayout.Label("• Turbobomba LOX: <b>14,200 RPM</b>", smallStyle);
-                GUILayout.Label("• Presión Descarga: <b>275 bar</b>", smallStyle);
-
-                GUILayout.Space(8);
-                GUILayout.Label("<b>Cámara de Combustión:</b>", smallStyle);
-                GUILayout.Label("• Presión Pc: <b>206.4 bar</b>", smallStyle);
-                GUILayout.Label("• Temperatura Gases: <b>3,580 K</b>", smallStyle);
-                GUILayout.Label("• Impulso Específico: <b>452 s (Vacío)</b>", smallStyle);
-                GUILayout.Label("• Expansión Tobera: <b>ε = 77.5 : 1</b>", smallStyle);
-            }
-            else if (selectedPropulsion == PropulsionMode.Antimatter)
-            {
-                GUILayout.Label("<b>Anillo de Reacción p-p̄:</b>", smallStyle);
-                GUILayout.Label("• Energía Inyección: <b>187.3 MeV</b>", smallStyle);
-                GUILayout.Label("• Tasa Aniquilación: <b>1.45×10¹⁶ /s</b>", smallStyle);
-                GUILayout.Label("• Piones Cargados π±: <b>40.0%</b>", smallStyle);
-                GUILayout.Label("• Rayos Gamma π0: <b>60.0%</b>", smallStyle);
-
-                GUILayout.Space(8);
-                GUILayout.Label("<b>Tobera Magnética Superconductora:</b>", smallStyle);
-                GUILayout.Label("• Campo Confinamiento: <b>45.0 Tesla</b>", smallStyle);
-                GUILayout.Label("• Velocidad Escape: <b>0.33c - 0.50c</b>", smallStyle);
-                GUILayout.Label("• Eficiencia Magnética: <b>99.4%</b>", smallStyle);
-            }
-            else
-            {
-                GUILayout.Label("<b>Anillo Toroidal de Curvatura:</b>", smallStyle);
-                GUILayout.Label("• Frecuencia Resonancia: <b>4.85 GHz</b>", smallStyle);
-                GUILayout.Label("• Tensor Alcubierre-White: <b>Conforme</b>", smallStyle);
-                GUILayout.Label("• Coherencia Métrica: <b>99.98%</b>", smallStyle);
-
-                GUILayout.Space(8);
-                GUILayout.Label("<b>Deformación del Espaciotiempo:</b>", smallStyle);
-                GUILayout.Label("• Contracción Frontal θ: <b>-10.0c</b>", smallStyle);
-                GUILayout.Label("• Expansión Trasera θ: <b>+10.0c</b>", smallStyle);
-                GUILayout.Label("• Velocidad Coordinada: <b>10.0c (Aparente)</b>", smallStyle);
-                GUILayout.Label("• Dilatación dτ: <b>dτ = dt (Sin desfase)</b>", smallStyle);
-            }
-
-            GUILayout.EndVertical();
-            GUILayout.Space(15);
-
-            // COLUMNA 3: ACCIONES & CONTROL INTERACTIVO
-            GUILayout.BeginVertical(presetCardStyle, GUILayout.Width(colW), GUILayout.Height(450));
-            GUILayout.Label("<b>3. MANDOS ACTIVOS</b>", headerStyle);
-            GUILayout.Space(4);
-
-            if (selectedPropulsion == PropulsionMode.Chemical)
-            {
-                GUILayout.Label("<b>Control de Válvulas y Cardán:</b>", smallStyle);
-                if (GUILayout.Button("💨 Purgar Sobrepresión Criogénica", buttonSecondaryStyle, GUILayout.Height(36)))
-                {
-                    survivalSystem.PurgeCryoValves();
-                }
-                GUILayout.Space(6);
-                if (GUILayout.Button("🔧 Centrar Gimbal Hidráulico (0°)", buttonSecondaryStyle, GUILayout.Height(36)))
-                {
-                    // Gimbal centrado nominal
-                }
-                GUILayout.Space(6);
-                GUILayout.Label($"• Estrés Térmico: <b>{survivalSystem.engineThermalStressPct:F1}%</b>", smallStyle);
-                GUILayout.Label("• Sistema Gimbal: <b>Actuadores Hidráulicos GO</b>", smallStyle);
-            }
-            else if (selectedPropulsion == PropulsionMode.Antimatter)
-            {
-                GUILayout.Label("<b>Deflexión y Confinamiento:</b>", smallStyle);
-                string ismLabel = survivalSystem.isISMDeflectorActive ? "🛡️ Escudo ISM: [ACTIVO]" : "🛡️ Escudo ISM: [DESACTIVADO]";
-                GUI.color = survivalSystem.isISMDeflectorActive ? Color.cyan : Color.white;
-                if (GUILayout.Button(ismLabel, buttonSecondaryStyle, GUILayout.Height(36)))
-                {
-                    survivalSystem.ToggleISMDeflector();
-                }
-                GUI.color = Color.white;
-                GUILayout.Space(6);
-                if (GUILayout.Button("🔄 Recalibrar Bobinas HTS", buttonSecondaryStyle, GUILayout.Height(36)))
-                {
-                    survivalSystem.engineThermalStressPct = Mathf.Max(0f, survivalSystem.engineThermalStressPct - 15f);
-                }
-                GUILayout.Space(6);
-                GUILayout.Label($"• Estrés Térmico Tobera: <b>{survivalSystem.engineThermalStressPct:F1}%</b>", smallStyle);
-                GUILayout.Label($"• Escudo Deflector: <b>{(survivalSystem.isISMDeflectorActive ? "2.5 MW Potencia" : "Standby")}</b>", smallStyle);
-            }
-            else
-            {
-                GUILayout.Label("<b>Estabilidad Geométrica Burbuja:</b>", smallStyle);
-                if (GUILayout.Button("⚡ Armonizar Frecuencia Casimir", buttonSecondaryStyle, GUILayout.Height(36)))
-                {
-                    survivalSystem.warpBubbleStabilityPct = 100f;
-                }
-                GUILayout.Space(6);
-                if (GUILayout.Button("🌐 Purgar Radiación de Horizonte", buttonSecondaryStyle, GUILayout.Height(36)))
-                {
-                    survivalSystem.accumulatedRadiation_mSv = System.Math.Max(0.0, survivalSystem.accumulatedRadiation_mSv - 15.0);
-                }
-                GUILayout.Space(6);
-                GUILayout.Label($"• Estabilidad Burbuja: <b>{survivalSystem.warpBubbleStabilityPct:F1}%</b>", smallStyle);
-                GUILayout.Label("• Horizonte Métrica: <b>Blindaje Cuántico Nominal</b>", smallStyle);
-            }
-
-            GUILayout.Space(12);
-            GUI.color = new Color(0.2f, 1f, 0.6f);
-            if (GUILayout.Button("🔭 Mirar al Frente (Vista Exterior)", buttonPrimaryStyle, GUILayout.Height(44)))
-            {
-                isInspectingDashboard = false;
-                if (cockpitManager != null) cockpitManager.LookForward();
-            }
-            GUI.color = Color.white;
-
-            GUILayout.EndVertical();
-            GUILayout.Space(15);
-
-            // COLUMNA 4: SENSORES INERCIALES Y CABINA
-            GUILayout.BeginVertical(presetCardStyle, GUILayout.Width(colW), GUILayout.Height(450));
-            GUILayout.Label("<b>4. CABINA & GRAVEDAD</b>", headerStyle);
-            GUILayout.Space(4);
-
-            GUILayout.Label("<b>Acelerómetro Inercial:</b>", smallStyle);
-            string gDesc = (selectedPropulsion == PropulsionMode.WarpDrive)
-                ? "<color=#00FFFF><b>0.00 g</b> (Caída Libre Geodésica Pura)</color>"
-                : (selectedPropulsion == PropulsionMode.Antimatter)
-                    ? "<color=yellow><b>1.50 g</b> (Aceleración Relativista)</color>"
-                    : "<color=orange><b>3.50 g</b> (Empuje Físico Químico)</color>";
-            GUILayout.Label($"• Fuerza G: {gDesc}", smallStyle);
-
-            if (selectedPropulsion == PropulsionMode.WarpDrive)
-            {
-                GUILayout.Label("<size=11><i>La tripulación no siente aceleración porque el espacio se contrae alrededor; interior estrictamente plano (a^μ = 0).</i></size>", smallStyle);
-            }
-            else
-            {
-                GUILayout.Label("<size=11><i>Fuerza transmitida por compresión mecánica de los motores al chasis y asientos.</i></size>", smallStyle);
-            }
-
-            GUILayout.Space(10);
-            GUILayout.Label("<b>Soporte Vital & Habitáculo:</b>", smallStyle);
-            GUILayout.Label("• Presión Interna: <b>101.3 kPa (1.00 atm)</b>", smallStyle);
-            GUILayout.Label("• Atmósfera: <b>20.9% O₂, 78.1% N₂, 0.038% CO₂</b>", smallStyle);
-            GUILayout.Label("• Temperatura de Cabina: <b>21.4 °C</b>", smallStyle);
-            GUILayout.Label($"• Radiación Cabina: <b>{survivalSystem.accumulatedRadiation_mSv:F2} mSv</b>", smallStyle);
-
-            GUILayout.Space(10);
-            GUILayout.Label("<b>Estado Estructural Casco:</b>", smallStyle);
-            GUILayout.Label($"• Integridad Casco: <b>{survivalSystem.hullIntegrityPct:F1}%</b>", smallStyle);
-            Rect bHull = GUILayoutUtility.GetRect(colW - 20, 10);
-            GUI.DrawTexture(bHull, texPanelAccent);
-            GUI.DrawTexture(new Rect(bHull.x, bHull.y, bHull.width * (survivalSystem.hullIntegrityPct / 100f), bHull.height), (survivalSystem.hullIntegrityPct > 50f ? texBarGreen : texBarRed));
-
-            GUILayout.EndVertical();
-
-            GUILayout.EndHorizontal();
 
             GUILayout.EndArea();
         }

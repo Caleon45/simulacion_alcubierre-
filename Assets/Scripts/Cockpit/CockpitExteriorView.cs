@@ -28,6 +28,13 @@ namespace Alcubierre.Cockpit
         public GameObject earthHorizonObj;
         public MeshRenderer earthHorizonRenderer;
 
+        [Header("Plataforma / Terreno Planetario (Desembarco)")]
+        public GameObject landingGroundObj;
+        public MeshRenderer landingGroundRenderer;
+        public Material landingGroundMaterial;
+        private bool isDisembarked = false;
+        private bool canLandOnCurrentTarget = true;
+
         [Header("Facsímil Planetario de Destino")]
         public GameObject proximityPlanetObj;
         public MeshRenderer planetRenderer;
@@ -60,6 +67,8 @@ namespace Alcubierre.Cockpit
         private PropulsionMode activeMode = PropulsionMode.Chemical;
         private Color currentTargetColor = Color.white;
         private string currentTargetName = "";
+        private float courseYawOffsetDeg = 0f;
+        private float coursePitchOffsetDeg = 0f;
 
         // Shaking
         public Vector3 CurrentShakeOffset { get; private set; } = Vector3.zero;
@@ -72,6 +81,7 @@ namespace Alcubierre.Cockpit
 
             BuildAtmosphereAndLight();
             BuildEarthHorizon();
+            BuildLandingGround();
             BuildStarfield();
             BuildCosmicDust();
             BuildAtmosphericClouds();
@@ -129,6 +139,36 @@ namespace Alcubierre.Cockpit
             if (earthMat.HasProperty("_BaseColor")) earthMat.SetColor("_BaseColor", new Color(0.18f, 0.42f, 0.75f));
             if (earthMat.HasProperty("_Smoothness")) earthMat.SetFloat("_Smoothness", 0.55f);
             earthHorizonRenderer.material = earthMat;
+        }
+
+        private void BuildLandingGround()
+        {
+            landingGroundObj = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            landingGroundObj.name = "Planetary_LandingGround";
+            landingGroundObj.transform.SetParent(transform, false);
+            landingGroundObj.transform.localPosition = new Vector3(0f, -1.72f, -2.0f);
+            landingGroundObj.transform.localScale = new Vector3(68f, 0.20f, 68f);
+
+            ShipGeometryHelper.MakeClickable(landingGroundObj, ShipClickAction.MoveToPoint, 3, "Caminar por Superficie");
+
+            landingGroundRenderer = landingGroundObj.GetComponent<MeshRenderer>();
+            Shader litShader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            landingGroundMaterial = new Material(litShader);
+            landingGroundMaterial.color = new Color(0.26f, 0.30f, 0.34f);
+            if (landingGroundMaterial.HasProperty("_BaseColor")) landingGroundMaterial.SetColor("_BaseColor", new Color(0.26f, 0.30f, 0.34f));
+            if (landingGroundMaterial.HasProperty("_Smoothness")) landingGroundMaterial.SetFloat("_Smoothness", 0.18f);
+            landingGroundRenderer.material = landingGroundMaterial;
+
+            // Anillo de plataforma de aterrizaje alrededor de la nave
+            GameObject padRing = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            padRing.name = "LandingPad_Deck";
+            padRing.transform.SetParent(landingGroundObj.transform, false);
+            padRing.transform.localPosition = new Vector3(0f, 0.55f, 0f);
+            padRing.transform.localScale = new Vector3(0.32f, 0.25f, 0.32f);
+            ShipGeometryHelper.MakeClickable(padRing, ShipClickAction.MoveToPoint, 3, "Caminar por Plataforma");
+            padRing.GetComponent<MeshRenderer>().material = CockpitMaterialPalette.MatGroundPad;
+
+            landingGroundObj.SetActive(false);
         }
 
         private void BuildStarfield()
@@ -314,10 +354,11 @@ namespace Alcubierre.Cockpit
             proximityPlanetObj.SetActive(false);
         }
 
-        public void SetTargetDestination(string name, Color color)
+        public void SetTargetDestination(string name, Color color, bool canLand = true)
         {
             currentTargetName = name;
             currentTargetColor = color;
+            canLandOnCurrentTarget = canLand;
 
             if (planetMaterial != null)
             {
@@ -340,24 +381,89 @@ namespace Alcubierre.Cockpit
             }
         }
 
-        public void UpdateFlightTelemetry(bool flying, float progress, double vFractionC, double gForce, PropulsionMode mode)
+        public void UpdateFlightTelemetry(bool flying, float progress, double vFractionC, double gForce, PropulsionMode mode, float yawDevDeg = 0f, float pitchDevDeg = 0f)
         {
             isFlying = flying;
             flightProgress = progress;
             velocityFractionC = vFractionC;
             feltGForce = gForce;
             activeMode = mode;
+            courseYawOffsetDeg = yawDevDeg;
+            coursePitchOffsetDeg = pitchDevDeg;
+        }
+
+        public void SetDisembarkedState(bool disembarked)
+        {
+            isDisembarked = disembarked;
+        }
+
+        public bool IsOnSolidGround()
+        {
+            // Sólo el cohete químico despega de superficie terrestre y aterriza en cuerpos sólidos.
+            // Antimateria (cuna orbital LEO) y Alcubierre (órbita profunda suspendida) operan en el espacio.
+            if (activeMode != PropulsionMode.Chemical) return false;
+            if (flightProgress < 0.01f) return true;
+            if (flightProgress >= 0.985f && canLandOnCurrentTarget) return true;
+            return false;
         }
 
         private void Update()
         {
             UpdateSkyColorAndAtmosphere();
             UpdateEarthHorizon();
+            UpdateLandingGround();
             UpdateStarfieldOptics();
             UpdateCosmicDust();
             UpdateWarpHaloVisual();
             UpdateProximityPlanetFacsimile();
             UpdateCockpitShake();
+        }
+
+        private void UpdateLandingGround()
+        {
+            if (landingGroundObj == null) return;
+            bool isLandingPhase = (activeMode == PropulsionMode.Chemical && canLandOnCurrentTarget && flightProgress >= 0.955f);
+            bool showGround = (isDisembarked && IsOnSolidGround()) || isLandingPhase;
+            if (landingGroundObj.activeSelf != showGround)
+            {
+                landingGroundObj.SetActive(showGround);
+            }
+            if (showGround)
+            {
+                if (isDisembarked)
+                {
+                    landingGroundObj.transform.localPosition = new Vector3(0f, -1.72f, -2.0f);
+                }
+                else
+                {
+                    float tLand = Mathf.InverseLerp(0.955f, 1.0f, flightProgress);
+                    float yGround = Mathf.Lerp(-16.5f, -1.72f, Mathf.Pow(tLand, 0.7f));
+                    landingGroundObj.transform.localPosition = new Vector3(0f, yGround, -2.0f);
+                }
+
+                if (landingGroundMaterial != null)
+                {
+                    Color gColor;
+                    if (flightProgress < 0.01f)
+                    {
+                        gColor = new Color(0.24f, 0.34f, 0.26f); // Plataforma y suelo terrestre
+                    }
+                    else if (currentTargetName.Contains("Luna") || currentTargetName.Contains("Mercurio"))
+                    {
+                        gColor = new Color(0.45f, 0.45f, 0.48f); // Regolito lunar gris
+                    }
+                    else if (currentTargetName.Contains("Marte"))
+                    {
+                        gColor = new Color(0.62f, 0.28f, 0.16f); // Óxido marciano
+                    }
+                    else
+                    {
+                        gColor = Color.Lerp(currentTargetColor, new Color(0.35f, 0.35f, 0.38f), 0.35f);
+                    }
+                    landingGroundMaterial.color = gColor;
+                    if (landingGroundMaterial.HasProperty("_BaseColor")) landingGroundMaterial.SetColor("_BaseColor", gColor);
+                }
+            }
         }
 
         /// <summary>
@@ -371,10 +477,22 @@ namespace Alcubierre.Cockpit
         {
             if (povCamera == null) return;
 
-            // Fase 1: Ascenso atmosférico terrestre (primer 11% de la trayectoria)
-            if (flightProgress < 0.11f)
+            // Antimateria y Alcubierre operan suspendidos en órbita espacial (nunca están en atmósfera densa)
+            if (activeMode != PropulsionMode.Chemical)
             {
-                float t = Mathf.Clamp01(flightProgress / 0.11f);
+                povCamera.backgroundColor = new Color(0.003f, 0.004f, 0.010f);
+                povCamera.clearFlags = CameraClearFlags.SolidColor;
+                if (cloudWispsPS != null && cloudWispsPS.gameObject.activeSelf)
+                {
+                    cloudWispsPS.gameObject.SetActive(false);
+                }
+                return;
+            }
+
+            // Química: Fase 1 Ascenso atmosférico terrestre vertical -> Gravity Turn (primer 14%)
+            if (flightProgress < 0.14f)
+            {
+                float t = Mathf.Clamp01(flightProgress / 0.14f);
 
                 Color skySeaLevel = new Color(0.36f, 0.68f, 0.98f);
                 Color skyStrato = new Color(0.10f, 0.24f, 0.62f);
@@ -398,17 +516,15 @@ namespace Alcubierre.Cockpit
                 povCamera.backgroundColor = currentSky;
                 povCamera.clearFlags = CameraClearFlags.SolidColor;
 
-                // Nubes y condensación activas durante el ascenso denso (0% a 7%)
                 if (cloudWispsPS != null)
                 {
-                    bool showClouds = isFlying && (flightProgress < 0.07f);
+                    bool showClouds = isFlying && (flightProgress < 0.08f);
                     if (cloudWispsPS.gameObject.activeSelf != showClouds)
                     {
                         cloudWispsPS.gameObject.SetActive(showClouds);
                     }
                 }
             }
-            // Fase 3: Reentrada o aproximación atmosférica en destino
             else if (flightProgress >= 0.88f && (currentTargetName.Contains("Marte") || currentTargetName.Contains("Venus") || currentTargetName.Contains("Tierra")))
             {
                 float tRe = (flightProgress - 0.88f) / 0.12f;
@@ -421,7 +537,6 @@ namespace Alcubierre.Cockpit
                     cloudWispsPS.gameObject.SetActive(false);
                 }
             }
-            // Fase 2: Vacío cósmico puro (espacio exterior)
             else
             {
                 povCamera.backgroundColor = new Color(0.003f, 0.003f, 0.008f);
@@ -441,8 +556,8 @@ namespace Alcubierre.Cockpit
         {
             if (earthHorizonObj == null) return;
 
-            // Visible durante el despegue y alejamiento inicial (0% a 28%)
-            bool showEarth = (flightProgress < 0.28f);
+            // Visible durante despegue/órbita baja inicial (0% a 28%), oculto si caminamos sobre suelo terrestre químico
+            bool showEarth = (flightProgress < 0.28f) && !(isDisembarked && IsOnSolidGround());
             if (earthHorizonObj.activeSelf != showEarth)
             {
                 earthHorizonObj.SetActive(showEarth);
@@ -451,10 +566,12 @@ namespace Alcubierre.Cockpit
             if (showEarth)
             {
                 float t = flightProgress / 0.28f;
-                // Se aleja verticalmente hacia abajo y hacia atrás
-                float targetY = Mathf.Lerp(-14f, -48f, t);
+                float targetY = (activeMode == PropulsionMode.Chemical && flightProgress < 0.04f)
+                    ? -22f // En despegue vertical la nariz apunta al cielo; la Tierra queda atrás/abajo
+                    : Mathf.Lerp(-13.5f, -48f, t);
                 float targetZ = Mathf.Lerp(12f, 2f, t);
-                earthHorizonObj.transform.localPosition = new Vector3(0f, targetY, targetZ);
+                Vector3 basePos = new Vector3(0f, targetY, targetZ);
+                earthHorizonObj.transform.localPosition = Quaternion.Euler(-coursePitchOffsetDeg * 0.4f, -courseYawOffsetDeg * 0.5f, 0f) * basePos;
             }
         }
 
@@ -467,6 +584,7 @@ namespace Alcubierre.Cockpit
         private void UpdateStarfieldOptics()
         {
             if (starFieldPS == null || stars == null) return;
+            starFieldPS.transform.localRotation = Quaternion.Euler(-coursePitchOffsetDeg, -courseYawOffsetDeg, 0f);
 
             float beta = Mathf.Clamp01((float)velocityFractionC);
             float streamSpeed = isFlying ? (beta > 0.01f ? (5.0f + beta * 40.0f) : 3.2f) : 0f;
@@ -476,8 +594,10 @@ namespace Alcubierre.Cockpit
                 streamSpeed = 38.0f;
             }
 
-            // Factor de atenuación atmosférica: estrellas invisibles a nivel del suelo, emergen al salir al espacio
-            float atmosphereVisibility = (flightProgress < 0.11f) ? Mathf.Clamp01((flightProgress - 0.035f) / 0.075f) : 1.0f;
+            // Factor de atenuación atmosférica: en Química oculta estrellas cerca del suelo; Antimateria/Warp están en órbita
+            float atmosphereVisibility = (activeMode == PropulsionMode.Chemical && flightProgress < 0.14f)
+                ? Mathf.Clamp01((flightProgress - 0.04f) / 0.10f)
+                : 1.0f;
             float aberrationConcentration = (beta > 0.02f) ? Mathf.Max(0.38f, 1.0f - (beta * 0.68f)) : 1.0f;
 
             for (int i = 0; i < MaxStars; i++)
@@ -565,8 +685,8 @@ namespace Alcubierre.Cockpit
         {
             if (proximityPlanetObj == null) return;
 
-            // Visible a partir del 15% del trayecto en adelante
-            bool shouldShow = (flightProgress >= 0.15f);
+            // Visible a partir del 15% del trayecto en adelante (oculto si ya aterrizamos y caminamos en el suelo del destino)
+            bool shouldShow = (flightProgress >= 0.15f) && !(isDisembarked && IsOnSolidGround());
 
             if (proximityPlanetObj.activeSelf != shouldShow)
             {
@@ -575,17 +695,42 @@ namespace Alcubierre.Cockpit
 
             if (shouldShow)
             {
-                float t = Mathf.InverseLerp(0.15f, 1.0f, flightProgress);
-                // Crece de un disco visible en el firmamento (0.35) a un orbe dominante (7.2)
-                float targetRadius = Mathf.Lerp(0.35f, 7.2f, Mathf.Pow(t, 1.6f));
+                // 0.15 -> 0.84: aproximación interplanetaria; 0.84 -> 1.00: acercamiento terminal / alunizaje masivo
+                float tCruise = Mathf.InverseLerp(0.15f, 0.84f, flightProgress);
+                float tApproach = Mathf.InverseLerp(0.84f, 1.0f, flightProgress);
+                float targetRadius;
+                float targetZ;
+                float targetY;
+
+                bool isSurfaceLanding = (activeMode == PropulsionMode.Chemical && canLandOnCurrentTarget);
+                if (flightProgress < 0.84f)
+                {
+                    targetRadius = Mathf.Lerp(0.35f, 6.5f, Mathf.Pow(tCruise, 1.6f));
+                    targetZ = Mathf.Lerp(44f, 20f, tCruise);
+                    targetY = 0.40f;
+                }
+                else if (isSurfaceLanding)
+                {
+                    // La superficie lunar/planetaria crece dramáticamente hasta llenar la vista bajo el cohete
+                    targetRadius = Mathf.Lerp(6.5f, 54.0f, Mathf.Pow(tApproach, 1.65f));
+                    targetZ = Mathf.Lerp(20f, 7.5f, tApproach);
+                    targetY = Mathf.Lerp(0.40f, -27.5f, Mathf.Pow(tApproach, 1.35f));
+                }
+                else
+                {
+                    // Inserción orbital baja (Antimateria / Alcubierre / Gigantes Gaseosos)
+                    targetRadius = Mathf.Lerp(6.5f, 24.0f, Mathf.Pow(tApproach, 1.35f));
+                    targetZ = Mathf.Lerp(20f, 14.5f, tApproach);
+                    targetY = Mathf.Lerp(0.40f, -6.2f, tApproach);
+                }
 
                 proximityPlanetObj.transform.localScale = Vector3.one * targetRadius;
                 // Rotación axial suave
                 proximityPlanetObj.transform.Rotate(Vector3.up, 3.5f * Time.deltaTime, Space.Self);
 
-                // Posición frontal en el cono visual de la cabina
-                float targetZ = Mathf.Lerp(42f, 15.5f, t);
-                proximityPlanetObj.transform.localPosition = new Vector3(0f, 0.40f, targetZ);
+                // Posición frontal en el cono visual de la cabina (desplazada si el piloto desvía el rumbo manualmente)
+                Vector3 planetOffset = Quaternion.Euler(-coursePitchOffsetDeg, -courseYawOffsetDeg, 0f) * new Vector3(0f, targetY, targetZ);
+                proximityPlanetObj.transform.localPosition = planetOffset;
             }
         }
 

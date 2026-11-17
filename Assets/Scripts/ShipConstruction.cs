@@ -411,6 +411,7 @@ namespace Alcubierre
 
         [Header("Subsistemas Interactivos de Cabina")]
         public bool isISMDeflectorActive = false;
+        public float hypoxiaTimer = 0f;
 
         public void Reset()
         {
@@ -426,6 +427,7 @@ namespace Alcubierre
             catastropheTimer = 0f;
             catastropheType = "";
             isISMDeflectorActive = false;
+            hypoxiaTimer = 0f;
         }
 
         public void PurgeCryoValves()
@@ -448,15 +450,22 @@ namespace Alcubierre
         /// <summary>
         /// Evoluciona la salud física de la nave según las condiciones del vuelo y el entorno astrofísico.
         /// </summary>
-        public void UpdateSurvivalTick(float deltaTime, float flightProgress, double currentSpeedKms, 
-                                       double velocityFractionC, double feltG, PropulsionMode mode, 
-                                       ShipConfiguration config, double distanceToSunKm, 
+        public void UpdateSurvivalTick(float visualDeltaTime, double physicalDeltaTimeSec, float flightProgress, double currentSpeedKms,
+                                       double velocityFractionC, double feltG, PropulsionMode mode,
+                                       ShipConfiguration config, double distanceToSunKm,
                                        bool insideVanAllen, bool insideJupiterMagnetosphere,
                                        bool insideSolarCorona, bool insideAsteroidBelt,
                                        bool insidePulsarBeam, bool insideBlackHoleAccretion,
-                                       string hazardZoneName)
+                                       string hazardZoneName,
+                                       float cabinPressureKpa = 101.3f, float oxygenPercent = 21.0f,
+                                       float coolingPowerPct = 100f, float shieldPowerPct = 100f,
+                                       float reactorMixturePct = 100f)
         {
             if (isMissionFailed) return;
+
+            // Acotar deltaTime visual para animaciones/desgaste estable en cualquier multiplicador temporal
+            float deltaTime = Mathf.Clamp(visualDeltaTime, 0f, 0.25f);
+            double physDt = System.Math.Max(0.0, physicalDeltaTimeSec);
 
             // 0. COMPROBACIÓN DE INCOMPATIBILIDAD ARQUITECTÓNICA CATASTRÓFICA
             if (config.rocketType == RocketArchitecture.ChemicalRocket && config.fuelType == FuelType.AntimatterPlasma)
@@ -529,14 +538,14 @@ namespace Alcubierre
             MaterialProperties props = ShipConfiguration.GetProperties(config.materialTier);
             double shieldThick = config.GetShieldThicknessCm();
 
-            // 1. EVALUACIÓN DE RADIACIÓN AMBIENTAL
-            // Radiación cósmica galáctica de fondo (GCR) ~ 1.8 mSv/día = 0.00003 mSv/s
-            double radiationRate_mSv_per_sec = 0.00003;
+            // 1. EVALUACIÓN DE RADIACIÓN AMBIENTAL (tasa física real en mSv/s)
+            // Radiación cósmica galáctica de fondo (GCR) ~ 1.8 mSv/día = 2.083e-5 mSv/s
+            double radiationRate_mSv_per_sec = 0.00002083;
 
             // Radiación solar decae con (1 AU / r)^2
             double distAU = Math.Max(0.1, distanceToSunKm / SpaceConstants.KmPerAU);
             double solarFluxMultiplier = 1.0 / (distAU * distAU);
-            radiationRate_mSv_per_sec += 0.00005 * solarFluxMultiplier;
+            radiationRate_mSv_per_sec += 0.000035 * solarFluxMultiplier;
 
             // Factores de atenuación de blindaje (Beer-Lambert)
             double attenuationFactor = Math.Max(0.004, 1.0 - (props.gammaShieldFactor * (1.0 + shieldThick * 0.09)));
@@ -546,31 +555,37 @@ namespace Alcubierre
             }
             if (isISMDeflectorActive)
             {
-                attenuationFactor *= 0.65; // Deflector magnético absorbe partículas cargadas
+                float shieldScale = Mathf.Clamp(shieldPowerPct / 100f, 0.25f, 1.50f);
+                attenuationFactor *= Mathf.Lerp(0.88f, 0.42f, (shieldScale - 0.25f) / 1.25f); // Potencia magnética absorbe partículas
+            }
+            else if (shieldPowerPct < 80f)
+            {
+                attenuationFactor = Math.Min(1.0, attenuationFactor * 1.35);
             }
 
             // Zonas críticas: Van Allen, Corona Solar, Magnetosfera Joviana, Púlsar, Agujero Negro
+            double hazardRadiationRate = 0.0;
             if (insideVanAllen && config.routeProfile != RouteProfile.SafeShieldedCorridor)
             {
-                radiationRate_mSv_per_sec += 0.035; // 126 mSv/hora
+                hazardRadiationRate += 0.035; // 126 mSv/hora
             }
             if (insideJupiterMagnetosphere)
             {
                 double jupiterIntensity = (config.routeProfile == RouteProfile.SafeShieldedCorridor) ? 0.04 : 0.55;
-                radiationRate_mSv_per_sec += jupiterIntensity;
+                hazardRadiationRate += jupiterIntensity;
             }
             if (insideSolarCorona)
             {
-                radiationRate_mSv_per_sec += 0.12;
+                hazardRadiationRate += 0.12;
                 engineThermalStressPct = Mathf.Min(100f, engineThermalStressPct + 25f * deltaTime);
             }
             if (insidePulsarBeam)
             {
-                radiationRate_mSv_per_sec += 0.95; // Haz gamma sincrotrón extremadamente letal
+                hazardRadiationRate += 0.95; // Haz gamma sincrotrón extremadamente letal
             }
             if (insideBlackHoleAccretion)
             {
-                radiationRate_mSv_per_sec += 0.65; // Rayos X duros del disco de acreción
+                hazardRadiationRate += 0.65; // Rayos X duros del disco de acreción
                 feltG += 22.0; // Mareas gravitacionales
                 if (props.tensileYieldStrengthMPa < 2000.0)
                 {
@@ -582,16 +597,22 @@ namespace Alcubierre
             if (mode == PropulsionMode.Antimatter && config.fuelLoadingPercentage > 140f)
             {
                 float excessRatio = (config.fuelLoadingPercentage - 140f) / 100f;
-                radiationRate_mSv_per_sec += 0.10 * excessRatio;
+                hazardRadiationRate += 0.10 * excessRatio;
             }
 
-            accumulatedRadiation_mSv += radiationRate_mSv_per_sec * attenuationFactor * deltaTime * 20.0;
+            // GCR y flujo solar integran sobre el tiempo físico real; las zonas puntuales de peligro
+            // también acotan el paso para no desaparecer en un fotograma a multiplicadores muy altos.
+            double clampedHazardDt = Math.Min(physDt, 1800.0);
+            accumulatedRadiation_mSv += (radiationRate_mSv_per_sec * physDt + hazardRadiationRate * clampedHazardDt) * attenuationFactor;
 
-            // 2. EVALUACIÓN DE ESTRÉS TÉRMICO
+            // 2. EVALUACIÓN DE ESTRÉS TÉRMICO (modulada por Refrigeración y Mezcla del Reactor)
+            float coolingFactor = Mathf.Clamp(coolingPowerPct / 100f, 0.20f, 1.50f);
+            float mixtureHeatBias = (reactorMixturePct - 100f) * 0.45f;
             if (mode == PropulsionMode.Chemical)
             {
-                float targetHeat = (feltG > 0.5f) ? (config.fuelLoadingPercentage > 150f ? 82f : 45f) : 12f;
-                engineThermalStressPct = Mathf.Lerp(engineThermalStressPct, targetHeat, deltaTime * 0.5f);
+                float baseHeat = (feltG > 0.5f) ? (config.fuelLoadingPercentage > 150f ? 82f : 45f) : 12f;
+                float targetHeat = Mathf.Clamp((baseHeat + mixtureHeatBias) / coolingFactor, 8f, 118f);
+                engineThermalStressPct = Mathf.Lerp(engineThermalStressPct, targetHeat, deltaTime * 0.55f);
 
                 // Sobrepresión en tanques por sobrecarga excesiva (> 180%)
                 if (config.fuelLoadingPercentage > 185f && feltG > 1.5f)
@@ -601,12 +622,32 @@ namespace Alcubierre
             }
             else if (mode == PropulsionMode.Antimatter)
             {
-                float targetHeat = (float)(20f + velocityFractionC * 65f);
+                float baseHeat = (float)(20f + velocityFractionC * 65f);
+                float targetHeat = Mathf.Clamp((baseHeat + mixtureHeatBias) / coolingFactor, 10f, 120f);
                 engineThermalStressPct = Mathf.Lerp(engineThermalStressPct, targetHeat, deltaTime * 0.8f);
             }
             else
             {
-                engineThermalStressPct = 8f; // En Warp no hay calentamiento mecánico
+                engineThermalStressPct = Mathf.Lerp(engineThermalStressPct, Mathf.Max(6f, 8f / coolingFactor), deltaTime);
+            }
+
+            // 2B. SOPORTE VITAL EN CABINA (PRESIÓN ATMOSFÉRICA & OXÍGENO O₂)
+            float pO2_kPa = cabinPressureKpa * (oxygenPercent / 100f);
+            if (pO2_kPa < 9.5f)
+            {
+                hypoxiaTimer += deltaTime;
+            }
+            else
+            {
+                hypoxiaTimer = Mathf.Max(0f, hypoxiaTimer - deltaTime * 1.5f);
+            }
+            if (cabinPressureKpa > 135f)
+            {
+                hullIntegrityPct -= ((cabinPressureKpa - 135f) * 0.35f) * deltaTime;
+            }
+            if (oxygenPercent > 30f && engineThermalStressPct > 55f)
+            {
+                hullIntegrityPct -= 6.5f * deltaTime;
             }
 
             // Evaluación de Fricción Térmica del Fuselaje según Escudo TPS
@@ -652,7 +693,7 @@ namespace Alcubierre
             }
 
             // 4. DETECCIÓN DE CATÁSTROFE / ESTADOS LÍMITE
-            if (hullIntegrityPct <= 0f || accumulatedRadiation_mSv > 3500.0 || warpBubbleStabilityPct <= 0f || engineThermalStressPct >= 100f)
+            if (hullIntegrityPct <= 0f || accumulatedRadiation_mSv > 3500.0 || warpBubbleStabilityPct <= 0f || engineThermalStressPct >= 100f || hypoxiaTimer >= 4.0f)
             {
                 isCatastropheActive = true;
                 catastropheTimer = CatastropheDuration;
@@ -662,7 +703,12 @@ namespace Alcubierre
                 {
                     hullIntegrityPct = 0f;
                     catastropheType = "RUPTURA Y DESCOMPRESIÓN DE CASCO";
-                    failureReason = "💥 COLAPSO ESTRUCTURAL DEL CASCO: Rotura mecánica por fatiga, sobrepresión de tanques o abrasión en cinturón de asteroides.";
+                    failureReason = "💥 COLAPSO ESTRUCTURAL DEL CASCO: Rotura mecánica por fatiga, sobrepresión interna (> 135 kPa) o abrasión en cinturón de asteroides.";
+                }
+                else if (hypoxiaTimer >= 4.0f)
+                {
+                    catastropheType = "HIPOXIA / DESPRESURIZACIÓN LETAL EN CABINA";
+                    failureReason = $"🫁 FALLO DE SOPORTE VITAL: Presión parcial de O₂ insuficiente ({pO2_kPa:F1} kPa < 9.5 kPa) — incapacidad total de la tripulación.";
                 }
                 else if (accumulatedRadiation_mSv > 3500.0)
                 {
@@ -672,7 +718,7 @@ namespace Alcubierre
                 else if (engineThermalStressPct >= 100f)
                 {
                     catastropheType = "EXPLOSIÓN TÉRMICA DEL REACTOR";
-                    failureReason = "🔥 EXPLOSIÓN TÉRMICA: Sobrecalentamiento extremo en cámara de combustión o aproximación destructiva a la corona solar.";
+                    failureReason = "🔥 EXPLOSIÓN TÉRMICA: Sobrecalentamiento extremo (> 100%) por sobreempuje sostenido, refrigeración insuficiente o corona solar.";
                 }
                 else
                 {
@@ -684,18 +730,22 @@ namespace Alcubierre
             }
 
             // 5. CLASIFICACIÓN DEL NIVEL DE ALERTA
-            if (hullIntegrityPct < 35f || accumulatedRadiation_mSv > 1000.0 || engineThermalStressPct > 85f || warpBubbleStabilityPct < 35f)
+            if (hullIntegrityPct < 35f || accumulatedRadiation_mSv > 1000.0 || engineThermalStressPct > 85f || warpBubbleStabilityPct < 35f || pO2_kPa < 12.0f || cabinPressureKpa > 135f)
             {
                 currentAlert = AlertLevel.Critical;
                 if (hullIntegrityPct < 35f) activeAlertMessage = "🚨 CRÍTICO: Integridad de Casco < 35% (Fisuras Detectadas)";
+                else if (pO2_kPa < 12.0f) activeAlertMessage = $"🚨 CRÍTICO: Hipoxia Severa en Cabina (pO₂ = {pO2_kPa:F1} kPa)";
+                else if (cabinPressureKpa > 135f) activeAlertMessage = $"🚨 CRÍTICO: Sobrepresión Estructural ({cabinPressureKpa:F0} kPa)";
                 else if (accumulatedRadiation_mSv > 1000.0) activeAlertMessage = "🚨 CRÍTICO: Dosis de Radiación Peligrosa (> 1.0 Sv)";
-                else if (engineThermalStressPct > 85f) activeAlertMessage = "🚨 CRÍTICO: Temperatura de Reactor en Zona Roja";
+                else if (engineThermalStressPct > 85f) activeAlertMessage = "🚨 CRÍTICO: Temperatura de Reactor en Zona Roja (> 85%)";
                 else activeAlertMessage = "🚨 CRÍTICO: Inestabilidad Métrica Warp Severa";
             }
-            else if (hullIntegrityPct < 70f || accumulatedRadiation_mSv > 250.0 || engineThermalStressPct > 60f || warpBubbleStabilityPct < 70f || !string.IsNullOrEmpty(hazardZoneName))
+            else if (hullIntegrityPct < 70f || accumulatedRadiation_mSv > 250.0 || engineThermalStressPct > 60f || warpBubbleStabilityPct < 70f || pO2_kPa < 16.0f || (oxygenPercent > 30f && engineThermalStressPct > 55f) || !string.IsNullOrEmpty(hazardZoneName))
             {
                 currentAlert = AlertLevel.Warning;
                 if (!string.IsNullOrEmpty(hazardZoneName)) activeAlertMessage = $"⚠️ ATRAVESANDO: {hazardZoneName}";
+                else if (pO2_kPa < 16.0f) activeAlertMessage = $"⚠️ ADVERTENCIA: Presión de Oxígeno Baja (pO₂ = {pO2_kPa:F1} kPa)";
+                else if (oxygenPercent > 30f && engineThermalStressPct > 55f) activeAlertMessage = "⚠️ ADVERTENCIA: Riesgo de Incendio por O₂ > 30% + Calor";
                 else if (accumulatedRadiation_mSv > 250.0) activeAlertMessage = "⚠️ ADVERTENCIA: Nivel de Radiación Elevado (> 250 mSv)";
                 else if (hullIntegrityPct < 70f) activeAlertMessage = "⚠️ ADVERTENCIA: Desgaste Abrasivo en Casco Frontal";
                 else if (engineThermalStressPct > 60f) activeAlertMessage = "⚠️ ADVERTENCIA: Sobrecalentamiento Térmico";
@@ -704,8 +754,77 @@ namespace Alcubierre
             else
             {
                 currentAlert = AlertLevel.Nominal;
-                activeAlertMessage = "🟢 SISTEMAS NOMINALES: Vuelo Estable";
+                activeAlertMessage = "🟢 SISTEMAS NOMINALES: Vuelo y Soporte Vital Estables";
             }
+        }
+
+        /// <summary>
+        /// Evalúa los riesgos físicos reales cuando el piloto desactiva el Piloto Automático
+        /// y asume el control manual (sobreempuje térmico, desvío de trayectoria o pérdida de ruta).
+        /// </summary>
+        public void ApplyManualFlightRisks(float visualDeltaTime, PropulsionMode mode, float throttlePct, float courseDevDeg, float pitchDevDeg, double lateralDriftKm, double totalDistanceKm, bool fuelExhausted, float coolingPowerPct = 100f)
+        {
+            if (isMissionFailed) return;
+            float dt = Mathf.Min(visualDeltaTime, 0.25f);
+            float totalAngle = Mathf.Sqrt(courseDevDeg * courseDevDeg + pitchDevDeg * pitchDevDeg);
+
+            if (fuelExhausted && mode != PropulsionMode.WarpDrive)
+            {
+                currentAlert = AlertLevel.Critical;
+                activeAlertMessage = "⛽ SIN PROPELENTE: Empuje perdido — deriva balística y caída libre en descenso.";
+                return;
+            }
+
+            if (throttlePct > 105f)
+            {
+                float overRatio = (throttlePct - 105f) / 30f;
+                float coolPenalty = Mathf.Clamp(1.6f - (coolingPowerPct / 100f) * 0.6f, 0.35f, 1.55f);
+                if (mode == PropulsionMode.WarpDrive)
+                {
+                    warpBubbleStabilityPct = Mathf.Max(0f, warpBubbleStabilityPct - 15f * overRatio * coolPenalty * dt);
+                }
+                else
+                {
+                    engineThermalStressPct = Mathf.Min(100f, engineThermalStressPct + 24f * overRatio * coolPenalty * dt);
+                }
+                if (currentAlert < AlertLevel.Warning) currentAlert = AlertLevel.Warning;
+                activeAlertMessage = $"🔥 SOBREEMPUJE MANUAL ({throttlePct:F0}%): Riesgo de explosión térmica y agotamiento rápido de combustible.";
+            }
+
+            if (totalAngle > 14f)
+            {
+                if (totalAngle > 28f)
+                {
+                    hullIntegrityPct = Mathf.Max(0f, hullIntegrityPct - (totalAngle - 20f) * 0.12f * dt);
+                    if (!isISMDeflectorActive) accumulatedRadiation_mSv += 0.25 * dt;
+                    if (currentAlert < AlertLevel.Critical) currentAlert = AlertLevel.Critical;
+                    activeAlertMessage = $"⚠️ DESVÍO CRÍTICO ({totalAngle:F1}°): Daño por partículas laterales y deriva alta.";
+                }
+                else
+                {
+                    if (currentAlert < AlertLevel.Warning) currentAlert = AlertLevel.Warning;
+                    activeAlertMessage = $"⚠️ FUERA DE RUTA ({totalAngle:F1}°): Active Piloto Automático o corrija con rumbo.";
+                }
+            }
+
+            if (totalDistanceKm > 0.0 && lateralDriftKm > totalDistanceKm * 0.50)
+            {
+                isCatastropheActive = true;
+                catastropheTimer = CatastropheDuration;
+                currentAlert = AlertLevel.Failed;
+                catastropheType = "PÉRDIDA DE CORREDOR ORBITAL";
+                failureReason = "🧭 PÉRDIDA DE TRAYECTORIA EN MODO MANUAL: La nave acumuló demasiada deriva lateral fuera de órbita sin combustible suficiente para corregir.";
+            }
+        }
+
+        public void TriggerLandingCrash(double impactVelocityMs, string bodyName)
+        {
+            isCatastropheActive = true;
+            catastropheTimer = CatastropheDuration;
+            currentAlert = AlertLevel.Failed;
+            hullIntegrityPct = 0f;
+            catastropheType = $"IMPACTO EN ATERRIZAJE EN {bodyName.ToUpper()}";
+            failureReason = $"💥 IMPACTO EN SUPERFICIE DE {bodyName.ToUpper()} ({impactVelocityMs:F1} m/s): Descenso sin retrofrenado suficiente o sin combustible al tocar suelo.";
         }
     }
 }

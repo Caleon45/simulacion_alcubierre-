@@ -41,6 +41,8 @@
 
 # Unity serializes these to disk
 [Aa]ssets/Plugins/Editor/JetBrains*
+[Aa]ssets/_Recovery/
+[Aa]ssets/_Recovery.meta
 
 # Unity package cache
 Packages/packages-lock.json.bak
