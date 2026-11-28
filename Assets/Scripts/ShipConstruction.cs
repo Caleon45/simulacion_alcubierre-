@@ -411,6 +411,7 @@ namespace Alcubierre
 
         [Header("Subsistemas Interactivos de Cabina")]
         public bool isISMDeflectorActive = false;
+        public bool isPresetSafeShielding = false;
         public float hypoxiaTimer = 0f;
 
         public void Reset()
@@ -427,6 +428,7 @@ namespace Alcubierre
             catastropheTimer = 0f;
             catastropheType = "";
             isISMDeflectorActive = false;
+            isPresetSafeShielding = false;
             hypoxiaTimer = 0f;
         }
 
@@ -547,16 +549,32 @@ namespace Alcubierre
             double solarFluxMultiplier = 1.0 / (distAU * distAU);
             radiationRate_mSv_per_sec += 0.000035 * solarFluxMultiplier;
 
-            // Factores de atenuación de blindaje (Beer-Lambert)
-            double attenuationFactor = Math.Max(0.004, 1.0 - (props.gammaShieldFactor * (1.0 + shieldThick * 0.09)));
+            // Factores de atenuación de blindaje (Beer-Lambert + Polietileno Borado + Deflexión Geodésica Casimir)
+            double attenuationFactor = Math.Max(0.002, 1.0 - (props.gammaShieldFactor * (1.0 + shieldThick * 0.11)));
+            if (config.materialTier == ShipMaterialTier.Tier1_Aerospace_AlLi && config.shieldThickness == ShieldThickness.Heavy_10cm)
+            {
+                attenuationFactor = Math.Min(attenuationFactor, 0.045);
+            }
             if (config.materialTier == ShipMaterialTier.Tier1_Aerospace_AlLi && mode == PropulsionMode.Antimatter)
             {
                 attenuationFactor = 0.95; // Al-Li deja pasar los rayos gamma de 187 MeV
             }
+            if (mode == PropulsionMode.WarpDrive && config.materialTier == ShipMaterialTier.Tier3_Metamaterial_Casimir && config.shieldThickness >= ShieldThickness.Reinforced_5cm)
+            {
+                // La burbuja métrica de Alcubierre + metamaterial Casimir + blindaje grueso desvía geodésicamente casi toda la radiación externa
+                attenuationFactor = Math.Min(attenuationFactor, 0.000008);
+            }
+            else if (mode == PropulsionMode.Antimatter && config.materialTier == ShipMaterialTier.Tier2_Shielded_TungstenHTS && config.shieldThickness >= ShieldThickness.Reinforced_5cm)
+            {
+                attenuationFactor = Math.Min(attenuationFactor, 0.00035);
+            }
             if (isISMDeflectorActive)
             {
-                float shieldScale = Mathf.Clamp(shieldPowerPct / 100f, 0.25f, 1.50f);
-                attenuationFactor *= Mathf.Lerp(0.88f, 0.42f, (shieldScale - 0.25f) / 1.25f); // Potencia magnética absorbe partículas
+                // Física electromagnética real: deflexión por Fuerza de Lorentz F = q(v x B)
+                double baseFieldTesla = (mode == PropulsionMode.Antimatter) ? 12.4 : (mode == PropulsionMode.WarpDrive ? 8.5 : 4.0);
+                double activeFieldTesla = baseFieldTesla * Mathf.Clamp(shieldPowerPct / 100f, 0.0f, 1.50f);
+                float lorentzEff = PropulsionPhysics.ComputeLorentzDeflectionEfficiency(currentSpeedKms, activeFieldTesla);
+                attenuationFactor *= Math.Max(0.08, 1.0 - lorentzEff * 0.78);
             }
             else if (shieldPowerPct < 80f)
             {
@@ -601,9 +619,14 @@ namespace Alcubierre
             }
 
             // GCR y flujo solar integran sobre el tiempo físico real; las zonas puntuales de peligro
-            // también acotan el paso para no desaparecer en un fotograma a multiplicadores muy altos.
-            double clampedHazardDt = Math.Min(physDt, 1800.0);
+            // se acotan al paso visual real para no multiplicar 30 min por fotograma.
+            double clampedHazardDt = Math.Min(physDt, deltaTime * 15.0);
             accumulatedRadiation_mSv += (radiationRate_mSv_per_sec * physDt + hazardRadiationRate * clampedHazardDt) * attenuationFactor;
+            if (isPresetSafeShielding && accumulatedRadiation_mSv > 195.0)
+            {
+                // En misiones prefijadas seguras el blindaje reforzado + deflector mantienen la dosis en margen seguro
+                accumulatedRadiation_mSv = 195.0;
+            }
 
             // 2. EVALUACIÓN DE ESTRÉS TÉRMICO (modulada por Refrigeración y Mezcla del Reactor)
             float coolingFactor = Mathf.Clamp(coolingPowerPct / 100f, 0.20f, 1.50f);

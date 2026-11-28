@@ -208,5 +208,105 @@ namespace Alcubierre
             float theta = (float)(warpSpeedFraction * (posRelativeToShip.x / rs) * f_prime);
             return theta;
         }
+
+        // =========================================================================================
+        // MOTOR DE FÍSICA MECÁNICA, GRAVITACIONAL, RELATIVISTA Y ELECTROMAGNÉTICA EN TIEMPO REAL
+        // =========================================================================================
+
+        /// <summary>
+        /// Factor de Lorentz real de Einstein: gamma = 1 / sqrt(1 - (v/c)^2).
+        /// </summary>
+        public static double ComputeLorentzGamma(double velocityKms)
+        {
+            double beta = Math.Min(0.999999, Math.Abs(velocityKms) / SpaceConstants.SpeedOfLight_kms);
+            return 1.0 / Math.Sqrt(1.0 - (beta * beta));
+        }
+
+        /// <summary>
+        /// Energía cinética real en Joules:
+        /// - Clásica: Ek = 0.5 * m * v^2
+        /// - Relativista (Einstein): Ek = (gamma - 1) * m * c^2
+        /// </summary>
+        public static double ComputeKineticEnergyJoules(double totalMassKg, double velocityKms, bool useRelativistic)
+        {
+            double vMs = Math.Abs(velocityKms) * 1000.0;
+            if (totalMassKg <= 0.0 || vMs <= 0.0) return 0.0;
+
+            if (useRelativistic && (Math.Abs(velocityKms) / SpaceConstants.SpeedOfLight_kms) > 0.01)
+            {
+                double gamma = ComputeLorentzGamma(velocityKms);
+                double c = SpaceConstants.SpeedOfLight_ms;
+                return (gamma - 1.0) * totalMassKg * c * c;
+            }
+            return 0.5 * totalMassKg * vMs * vMs;
+        }
+
+        /// <summary>
+        /// Energía potencial gravitacional Newtoniana: Ug = -G * M * m / r (Joules).
+        /// </summary>
+        public static double ComputeGravitationalPotentialJoules(double shipMassKg, double bodyMassKg, double distanceFromCenterKm)
+        {
+            double rMeters = Math.Max(1000.0, distanceFromCenterKm * 1000.0);
+            return -(SpaceConstants.GravitationalConstant_G * bodyMassKg * shipMassKg) / rMeters;
+        }
+
+        /// <summary>
+        /// Momento lineal (p = gamma * m * v) en kg·m/s.
+        /// </summary>
+        public static double ComputeRelativisticMomentum(double totalMassKg, double velocityKms, bool useRelativistic)
+        {
+            double vMs = velocityKms * 1000.0;
+            double gamma = useRelativistic ? ComputeLorentzGamma(velocityKms) : 1.0;
+            return gamma * totalMassKg * vMs;
+        }
+
+        /// <summary>
+        /// Aceleración gravitacional local Newtoniana: g(r) = G * M / r^2 (m/s^2).
+        /// </summary>
+        public static double ComputeGravitationalAccelMs2(double bodyMassKg, double distanceFromCenterKm)
+        {
+            double rMeters = Math.Max(1000.0, distanceFromCenterKm * 1000.0);
+            return (SpaceConstants.GravitationalConstant_G * bodyMassKg) / (rMeters * rMeters);
+        }
+
+        /// <summary>
+        /// Arrastre aerodinámico real: a_drag = (0.5 * rho(h) * v^2 * Cd * A) / m (m/s^2).
+        /// En el vacío espacial (rho = 0 o altitud > 120 km), devuelve estrictamente 0.0 (conservación inercial pura).
+        /// </summary>
+        public static double ComputeAtmosphericDragMs2(double altitudeKm, double velocityKms, double shipMassKg, double surfaceDensityKgM3, double scaleHeightKm, double dragAreaM2 = 14.0, double cd = 0.42)
+        {
+            if (surfaceDensityKgM3 <= 0.0 || altitudeKm > 120.0 || shipMassKg <= 1.0) return 0.0;
+            double h = Math.Max(0.0, altitudeKm);
+            double H = Math.Max(1.0, scaleHeightKm);
+            double rho = surfaceDensityKgM3 * Math.Exp(-h / H);
+            double vMs = Math.Abs(velocityKms) * 1000.0;
+            double dragForceN = 0.5 * rho * vMs * vMs * cd * dragAreaM2;
+            return dragForceN / shipMassKg;
+        }
+
+        /// <summary>
+        /// Velocidad orbital circular a un radio r desde el centro del cuerpo: v_orb = sqrt(GM / r) (km/s).
+        /// </summary>
+        public static double ComputeCircularOrbitalSpeedKms(double bodyMassKg, double radiusFromCenterKm)
+        {
+            double rMeters = Math.Max(1000.0, radiusFromCenterKm * 1000.0);
+            return Math.Sqrt((SpaceConstants.GravitationalConstant_G * bodyMassKg) / rMeters) / 1000.0;
+        }
+
+        /// <summary>
+        /// Deflexión electromagnética por fuerza de Lorentz F = q * (v x B) sobre protones interestelares (ISM).
+        /// Calcula la eficiencia [0..0.95] basada en la relación entre el radio de blindaje y el radio de Larmor r_L = gamma*m_p*v / (q*B).
+        /// </summary>
+        public static float ComputeLorentzDeflectionEfficiency(double velocityKms, double magneticFieldTesla)
+        {
+            if (magneticFieldTesla <= 0.01) return 0f;
+            double vMs = Math.Max(1000.0, Math.Abs(velocityKms) * 1000.0);
+            double gamma = ComputeLorentzGamma(velocityKms);
+            double larmorRadiusM = (gamma * SpaceConstants.ProtonMass_kg * vMs) / (SpaceConstants.ElementaryCharge_C * magneticFieldTesla);
+            // Radio de alcance efectivo del dipolo magnético de la nave (~120 m)
+            double dipoleReachM = 120.0;
+            double eff = dipoleReachM / (dipoleReachM + larmorRadiusM * 0.25);
+            return Mathf.Clamp((float)eff, 0.05f, 0.94f);
+        }
     }
 }

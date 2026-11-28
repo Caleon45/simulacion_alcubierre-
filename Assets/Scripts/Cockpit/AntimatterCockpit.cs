@@ -176,10 +176,15 @@ namespace Alcubierre.Cockpit
             ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Reactor_RightWall", root, new Vector3(1.16f, 0.12f, -8.3f), new Vector3(0.16f, 2.40f, 5.1f), matHull);
             ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Reactor_AftBulkhead", root, new Vector3(0f, 0.12f, -10.85f), new Vector3(2.35f, 2.40f, 0.20f), matHull);
 
-            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "Reactor_Pedestal", root, new Vector3(0f, -0.88f, -9.8f), new Vector3(1.3f, 0.22f, 1.3f), matConsole);
-            aftReactorRings = ShipGeometryHelper.CreateTorusRing(root, "Reactor_SuperconductingRing", new Vector3(0f, 0.12f, -9.8f), 0.78f, 0.12f, 18, matHull, matPlasma).transform;
-            aftReactorCore = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Sphere, "Reactor_AntiprotonCore", root, new Vector3(0f, 0.12f, -9.8f), new Vector3(0.62f, 0.62f, 0.62f), matPlasma).transform;
-            ShipGeometryHelper.CreateZoneLight(root, "Zone3_ReactorGlow", new Vector3(0f, 0.35f, -9.1f), new Color(0.78f, 0.25f, 1.0f), 3.0f, 8.0f);
+            // Vasija de Confinamiento Magnético Penning HERMÉTICAMENTE SELLADA (la antimateria jamás queda expuesta)
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "Reactor_Pedestal", root, new Vector3(0f, -0.88f, -9.8f), new Vector3(1.35f, 0.22f, 1.35f), matConsole);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "Penning_ArmoredVessel", root, new Vector3(0f, 0.12f, -9.8f), new Vector3(0.95f, 0.88f, 0.95f), matHull);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "Penning_TopCryoCap", root, new Vector3(0f, 0.98f, -9.8f), new Vector3(1.05f, 0.12f, 1.05f), matDark);
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "Penning_BottomCryoCap", root, new Vector3(0f, -0.72f, -9.8f), new Vector3(1.05f, 0.12f, 1.05f), matDark);
+            aftReactorRings = ShipGeometryHelper.CreateTorusRing(root, "Reactor_SuperconductingRing", new Vector3(0f, 0.12f, -9.8f), 0.72f, 0.10f, 18, matDark, matAccent).transform;
+            // Estrecha ranura diagnóstica blindada de estado de confinamiento (sin esfera expuesta)
+            aftReactorCore = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Reactor_ShieldedTelemetrySlit", root, new Vector3(0f, 0.12f, -9.31f), new Vector3(0.18f, 0.52f, 0.04f), matPlasma).transform;
+            ShipGeometryHelper.CreateZoneLight(root, "Zone3_ReactorGlow", new Vector3(0f, 0.35f, -9.1f), new Color(0.75f, 0.55f, 0.95f), 2.2f, 7.5f);
 
             ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Eng_WallScreen_Backing", root, new Vector3(-1.05f, 0.25f, -7.85f), new Vector3(0.05f, 0.64f, 1.04f), matScreen);
             ShipGeometryHelper.CreateAirlockHatch(root, "Antimatter_Airlock_Hatch", new Vector3(1.04f, -0.05f, -7.85f), Quaternion.Euler(0f, 90f, 0f), matHazard, matHull, matPlasma);
@@ -223,9 +228,22 @@ namespace Alcubierre.Cockpit
             ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "RadiatorWing_L", ship.transform, new Vector3(-3.3f, 0.25f, -2.2f), new Vector3(5.0f, 0.08f, 3.4f), matRad);
             ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "RadiatorWing_R", ship.transform, new Vector3(3.3f, 0.25f, -2.2f), new Vector3(5.0f, 0.08f, 3.4f), matRad);
 
-            // Pods esféricos de Antiprotones Penning
-            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Sphere, "PenningPod_L", ship.transform, new Vector3(-1.30f, 0.25f, -5.2f), new Vector3(1.4f, 1.4f, 1.4f), matPlasma);
-            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Sphere, "PenningPod_R", ship.transform, new Vector3(1.30f, 0.25f, -5.2f), new Vector3(1.4f, 1.4f, 1.4f), matPlasma);
+            // Contenedores Criogénicos Penning Blindados y Herméticamente Sellados (sin esferas de plasma expuestas)
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float xPod = side * 1.35f;
+                GameObject vessel = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, $"PenningSealedVessel_{side}", ship.transform, new Vector3(xPod, 0.25f, -5.2f), new Vector3(1.05f, 1.45f, 1.05f), matHull);
+                vessel.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                ShipGeometryHelper.MakeClickable(vessel, ShipClickAction.ToggleDisembark, 0, "Subir a la Nave");
+                // 3 collarines superconductores de confinamiento magnético externo
+                for (int c = -1; c <= 1; c++)
+                {
+                    GameObject collar = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, $"PenningCoil_{side}_{c}", ship.transform, new Vector3(xPod, 0.25f, -5.2f + c * 0.85f), new Vector3(1.22f, 0.14f, 1.22f), matDark);
+                    collar.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                }
+                // Fina banda diagnóstica blindada de estado magnético
+                ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, $"PenningStatusStrip_{side}", ship.transform, new Vector3(xPod + side * 0.53f, 0.25f, -5.2f), new Vector3(0.04f, 0.12f, 1.35f), matPlasma);
+            }
 
             // Tobera magnética de 3 anillos
             ShipGeometryHelper.CreateTorusRing(ship.transform, "MagNozzle_Ring1", new Vector3(0f, 0.25f, -6.8f), 1.95f, 0.22f, 20, matHull, matPlasma);
@@ -293,8 +311,8 @@ namespace Alcubierre.Cockpit
             }
             if (aftReactorCore != null)
             {
-                float pulse = 1.0f + 0.14f * Mathf.Sin(Time.time * 7.5f);
-                aftReactorCore.localScale = Vector3.one * (0.62f * Mathf.Max(0.25f, fuelRatio) * pulse);
+                float pulse = 1.0f + 0.10f * Mathf.Sin(Time.time * 7.5f);
+                aftReactorCore.localScale = new Vector3(0.18f, 0.52f * Mathf.Max(0.25f, fuelRatio) * pulse, 0.04f);
             }
             if (aftReactorRings != null && fuelRatio > 0f)
             {

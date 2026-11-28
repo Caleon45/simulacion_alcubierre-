@@ -27,6 +27,61 @@ namespace Alcubierre.Cockpit
     /// </summary>
     public static class ShipGeometryHelper
     {
+        public static Mesh CreateHighResSphereMesh(int lonSegments = 56, int latSegments = 36, float radius = 0.5f)
+        {
+            Mesh mesh = new Mesh { name = "HighResPlanetSphere" };
+            int vertCount = (lonSegments + 1) * (latSegments + 1);
+            Vector3[] verts = new Vector3[vertCount];
+            Vector3[] norms = new Vector3[vertCount];
+            Vector2[] uvs = new Vector2[vertCount];
+
+            int idx = 0;
+            for (int lat = 0; lat <= latSegments; lat++)
+            {
+                float v = (float)lat / latSegments;
+                float phi = v * Mathf.PI;
+                float sinPhi = Mathf.Sin(phi);
+                float cosPhi = Mathf.Cos(phi);
+
+                for (int lon = 0; lon <= lonSegments; lon++)
+                {
+                    float u = (float)lon / lonSegments;
+                    float theta = u * Mathf.PI * 2f;
+                    Vector3 n = new Vector3(sinPhi * Mathf.Cos(theta), cosPhi, sinPhi * Mathf.Sin(theta));
+                    verts[idx] = n * radius;
+                    norms[idx] = n;
+                    uvs[idx] = new Vector2(u, 1f - v);
+                    idx++;
+                }
+            }
+
+            int[] tris = new int[lonSegments * latSegments * 6];
+            int t = 0;
+            for (int lat = 0; lat < latSegments; lat++)
+            {
+                for (int lon = 0; lon < lonSegments; lon++)
+                {
+                    int cur = lat * (lonSegments + 1) + lon;
+                    int next = cur + lonSegments + 1;
+
+                    tris[t++] = cur;
+                    tris[t++] = cur + 1;
+                    tris[t++] = next;
+
+                    tris[t++] = cur + 1;
+                    tris[t++] = next + 1;
+                    tris[t++] = next;
+                }
+            }
+
+            mesh.vertices = verts;
+            mesh.normals = norms;
+            mesh.uv = uvs;
+            mesh.triangles = tris;
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         public static GameObject CreatePrimitive(PrimitiveType type, string name, Transform parent, Vector3 localPos, Vector3 localScale, Material mat)
         {
             GameObject obj = GameObject.CreatePrimitive(type);

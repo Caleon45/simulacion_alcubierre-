@@ -16,6 +16,8 @@ namespace Alcubierre.Cockpit
         public bool canLandOnTarget;
         public double remainingDistanceKm;
         public double totalDistanceKm;
+        public double distanceCoveredKm;
+        public double distanceToSunAU;
         public float flightProgress;
         public double currentVelocityKms;
         public double velocityFractionC;
@@ -53,6 +55,17 @@ namespace Alcubierre.Cockpit
         public bool isTerminalLanding;
         public double landingAltitudeKm;
         public double descentVelocityMs;
+
+        // Física mecánica tradicional, gravitacional y electromagnética en tiempo real
+        public double totalMassKg;
+        public double kineticEnergyJ;
+        public double potentialEnergyJ;
+        public double momentumKgMs;
+        public double localGravityMs2;
+        public double atmosphericDragMs2;
+        public double magneticFieldTesla;
+        public float lorentzDeflectionPct;
+        public bool isInertialCoast;
     }
 
     /// <summary>
@@ -228,15 +241,16 @@ namespace Alcubierre.Cockpit
 
             if (navBodyText != null)
             {
-                string gStr = data.feltGForce <= 0.001 ? "0.00 g (Geodésica)" : $"{data.feltGForce:F2} g";
+                string gStr = data.feltGForce <= 0.001 ? "0.00 g (Inercial)" : $"{data.feltGForce:F2} g";
+                string coastTag = data.isInertialCoast ? " [INERCIA VACÍO]" : "";
                 string line4 = data.isTerminalLanding
-                    ? $"Alunizaje/Aterrizaje: Alt {data.landingAltitudeKm:N1} km  |  V.Descenso: {data.descentVelocityMs:F1} m/s"
-                    : $"Progreso: {(data.flightProgress * 100f):F2}%  |  Desvío: {data.courseDeviationDeg:+0.0;-0.0;0.0}°  |  Zona: {data.currentZoneName}";
+                    ? $"Alunizaje: Alt {data.landingAltitudeKm:N1} km | V.Desc {data.descentVelocityMs:F1} m/s | g={data.localGravityMs2:F2} m/s²"
+                    : $"Progreso: {(data.flightProgress * 100f):F2}% | g={data.localGravityMs2:F2} m/s² | Arrastre={data.atmosphericDragMs2:F2} m/s²";
 
                 navBodyText.text =
                     $"Distancia Restante:  {SpaceConstants.FormatDistance(data.remainingDistanceKm)}\n" +
-                    $"Velocidad Actual:    {data.currentVelocityKms:N0} km/s  ({speedUnit})\n" +
-                    $"Aceleración / Empuje: {gStr}  |  {data.throttlePct:F0}% Throttle  |  γ={data.lorentzGamma:F3}\n" +
+                    $"Velocidad Real:      {data.currentVelocityKms:N2} km/s  ({speedUnit}){coastTag}\n" +
+                    $"Aceleración / Empuje: {gStr}  |  {data.throttlePct:F0}% Throttle  |  γ={data.lorentzGamma:F4}\n" +
                     line4;
             }
 
@@ -340,12 +354,12 @@ namespace Alcubierre.Cockpit
             {
                 float pO2 = data.cabinPressureKpa * (data.oxygenPercent / 100f);
                 midDeckBodyText.text =
-                    $"• Chasis Estructural: {data.materialTierName}\n" +
-                    $"• Presión Cabina:     {data.cabinPressureKpa:F1} kPa | O₂: {data.oxygenPercent:F1}% (pO₂: {pO2:F1} kPa)\n" +
-                    $"• Refrigeración / Escudo: {data.coolingPowerPct:F0}% | {data.shieldPowerPct:F0}% | Gravedad: {data.feltGForce:F2} g\n" +
-                    $"• Dosis Biológica:    {data.radiationDose_mSv:F2} mSv (Límite seguro < 250 mSv)\n" +
-                    $"• Blindaje Radiación: {data.shieldThicknessCm:F1} cm | Deflector ISM: {(data.isISMDeflectorActive ? "ON" : "OFF")}\n" +
-                    $"• Integridad Casco:   {data.hullIntegrityPct:F1}%\n" +
+                    $"• Chasis / Masa Real: {data.materialTierName} ({data.totalMassKg:N0} kg)\n" +
+                    $"• Energía Ek / Ug:    {data.kineticEnergyJ:E2} J  |  {data.potentialEnergyJ:E2} J\n" +
+                    $"• Momento p = γmv:    {data.momentumKgMs:E2} kg·m/s  |  g_local: {data.localGravityMs2:F2} m/s²\n" +
+                    $"• Cabina / O₂:        {data.cabinPressureKpa:F1} kPa | O₂: {data.oxygenPercent:F1}% (pO₂: {pO2:F1} kPa)\n" +
+                    $"• Campo Magnético B:  {data.magneticFieldTesla:F2} T (Deflexión Lorentz: {data.lorentzDeflectionPct:F0}%)\n" +
+                    $"• Integridad Casco:   {data.hullIntegrityPct:F1}%  |  Dosis: {data.radiationDose_mSv:F2} mSv\n" +
                     $"• Reloj Tierra / Nave: {SpaceConstants.FormatTime(data.elapsedTimeEarthSec)} / {SpaceConstants.FormatTime(data.elapsedTimeShipSec)}";
             }
 

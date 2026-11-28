@@ -168,11 +168,13 @@ namespace Alcubierre.Cockpit
             ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Core_RightWall", root, new Vector3(2.25f, 0.25f, -8.3f), new Vector3(0.16f, 2.75f, 5.1f), matHull);
             ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "Core_AftBulkhead", root, new Vector3(0f, 0.25f, -10.85f), new Vector3(4.6f, 2.75f, 0.20f), matHull);
 
-            // Gran Generador Coaxial Doble Toroidal Casimir
+            // Gran Generador Coaxial Doble Toroidal Casimir con Cavidad de Vacío Herméticamente Sellada
             ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "Core_BasePedestal", root, new Vector3(0f, -0.92f, -9.85f), new Vector3(2.1f, 0.22f, 2.1f), matConsole);
             aftCasimirRingOuter = ShipGeometryHelper.CreateTorusRing(root, "Casimir_Toroid_Outer", new Vector3(0f, 0.25f, -9.85f), 1.30f, 0.14f, 22, matHull, matWarpCore).transform;
-            aftCasimirRingInner = ShipGeometryHelper.CreateTorusRing(root, "Casimir_Toroid_Inner", new Vector3(0f, 0.25f, -9.85f), 0.90f, 0.11f, 18, matAccent, matWarpCore).transform;
-            aftCasimirSphere = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Sphere, "Casimir_Vacuum_Singularity", root, new Vector3(0f, 0.25f, -9.85f), new Vector3(0.75f, 0.75f, 0.75f), matWarpCore).transform;
+            aftCasimirRingInner = ShipGeometryHelper.CreateTorusRing(root, "Casimir_Toroid_Inner", new Vector3(0f, 0.25f, -9.85f), 0.92f, 0.10f, 18, matAccent, matConsole).transform;
+            // Carcasa blindada de metamaterial Casimir + ranura óptica de fase (sin esfera suelta expuesta)
+            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "Casimir_SealedMetamaterialCore", root, new Vector3(0f, 0.25f, -9.85f), new Vector3(0.85f, 0.85f, 0.85f), matConsole);
+            aftCasimirSphere = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "Casimir_PhaseWaveguideBand", root, new Vector3(0f, 0.25f, -9.85f), new Vector3(0.88f, 0.14f, 0.88f), matWarpCore).transform;
 
             ShipGeometryHelper.CreateZoneLight(root, "Zone3_CasimirLight", new Vector3(0f, 0.55f, -9.0f), new Color(0.18f, 0.88f, 1.0f), 3.2f, 9.5f);
 
@@ -224,9 +226,12 @@ namespace Alcubierre.Cockpit
                 else exteriorAftRing = ring.transform;
             }
 
-            // Núcleo trasero emisor de métrica negativa + Barandilla / Esclusa Orbital EVA exterior
-            ShipGeometryHelper.CreatePrimitive(PrimitiveType.Sphere, "IXS_AftMetricCone", ship.transform, new Vector3(0f, 0.2f, -7.2f), new Vector3(1.6f, 1.6f, 2.0f), matWarpCore);
-            GameObject evaHandle = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "IXS_Orbital_EVA_AirlockDock", ship.transform, new Vector3(2.25f, 0.1f, -4.6f), new Vector3(1.0f, 0.9f, 1.4f), matWarpCore);
+            // Carcasa Trasera Sellada de Condensadores Casimir + Guía de Onda Métrica + Esclusa EVA Orbital
+            GameObject aftHousing = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cylinder, "IXS_AftCasimirHousing", ship.transform, new Vector3(0f, 0.2f, -6.9f), new Vector3(2.1f, 1.35f, 2.1f), matConsole);
+            aftHousing.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            ShipGeometryHelper.MakeClickable(aftHousing, ShipClickAction.ToggleDisembark, 0, "Subir a la Nave");
+            ShipGeometryHelper.CreateTorusRing(ship.transform, "IXS_AftFluxCollar", new Vector3(0f, 0.2f, -7.85f), 1.15f, 0.14f, 20, matAccent, matWarpCore);
+            GameObject evaHandle = ShipGeometryHelper.CreatePrimitive(PrimitiveType.Cube, "IXS_Orbital_EVA_AirlockDock", ship.transform, new Vector3(2.25f, 0.1f, -4.6f), new Vector3(0.75f, 0.95f, 1.4f), matAccent);
             ShipGeometryHelper.MakeClickable(evaHandle, ShipClickAction.ToggleDisembark, 0, "Entrar por Esclusa Orbital");
         }
 
@@ -304,8 +309,8 @@ namespace Alcubierre.Cockpit
             if (aftCasimirRingInner != null) aftCasimirRingInner.Rotate(0f, 0f, -ringSpeed * 1.4f * Time.deltaTime);
             if (aftCasimirSphere != null)
             {
-                float sPulse = 1.0f + 0.12f * Mathf.Sin(Time.time * (isWarpActive ? 10f : 3f));
-                aftCasimirSphere.localScale = Vector3.one * (0.75f * sPulse);
+                float sPulse = 1.0f + 0.08f * Mathf.Sin(Time.time * (isWarpActive ? 10f : 3f));
+                aftCasimirSphere.localScale = new Vector3(0.88f, 0.14f * sPulse, 0.88f);
             }
 
             if (exteriorForwardRing != null && isWarpActive) exteriorForwardRing.Rotate(0f, 0f, 18f * Time.deltaTime);

@@ -17,8 +17,19 @@ namespace Alcubierre
         public const double KmPerLightYear = 9460730472580.8; // 1 año luz en km
         public const double AUPerLightYear = KmPerLightYear / KmPerAU; // ~63241.077 UA/ly
 
-        // Aceleración de gravedad estándar
-        public const double StandardGravity = 9.80665; // m/s^2
+        // Aceleración de gravedad estándar y Constante de Gravitación Universal de Newton
+        public const double StandardGravity = 9.80665;             // m/s^2
+        public const double GravitationalConstant_G = 6.67430e-11; // m^3 / (kg * s^2)
+        public const double SolarMassKg = 1.98847e30;              // kg
+        public const double EarthMassKg = 5.97219e24;              // kg
+        public const double MoonMassKg = 7.342e22;                 // kg
+        public const double EarthRadiusKm = 6371.0;                // km
+
+        // Constantes electromagnéticas y atmosféricas estándar
+        public const double ElementaryCharge_C = 1.602176634e-19;  // Culombios (q)
+        public const double ProtonMass_kg = 1.67262192e-27;        // kg (protón interestelar ISM)
+        public const double EarthSeaLevelAirDensity = 1.225;       // kg/m^3
+        public const double EarthAtmScaleHeightKm = 8.5;           // km (escala barométrica)
 
         // Escalas visuales normalizadas para representación en Unity 2D
         // 1 Unidad de Unity = 1 UA en escala del Sistema Solar Interior

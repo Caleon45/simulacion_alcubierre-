@@ -92,6 +92,24 @@ namespace Alcubierre
         public double landingAltitudeKm = 0.0;
         public double descentVelocityMs = 0.0;
 
+        [Header("--- FÍSICA MECÁNICA, GRAVITACIONAL Y ELECTROMAGNÉTICA EN TIEMPO REAL ---")]
+        public double currentTotalMassKg = 1000.0;
+        public double currentKineticEnergyJ = 0.0;
+        public double currentPotentialEnergyJ = 0.0;
+        public double currentMomentumKgMs = 0.0;
+        public double currentLocalGravityMs2 = 9.80665;
+        public double currentAtmosphericDragMs2 = 0.0;
+        public double currentMagneticFieldTesla = 0.0;
+        public float currentLorentzDeflectionPct = 0f;
+        private bool isInertialCoast = false;
+        private double currentVelocityFractionC = 0.0;
+        private Vector3 manualOrbitalOffset2D = Vector3.zero;
+        private bool isPresetMissionActive = false;
+        private bool defaultISMDeflectorForPreset = false;
+        private bool hangarPreviewEnabled = false;
+        private bool routeMapPreviewEnabled = false;
+        private PropulsionMode lastHangarPreviewMode = PropulsionMode.Chemical;
+
         // Componentes y referencias visuales
         private GameObject cosmos2DRoot;
         private List<CelestialBody> celestialBodies = new List<CelestialBody>();
@@ -211,6 +229,57 @@ namespace Alcubierre
 
         private void Update()
         {
+            // Sincronizar previsualización 3D giratoria en Astillero (Tab 1) o Mapa 2D Real en Planificador (Tab 2)
+            bool wantHangar = (currentUIState == SimulationUIState.MainMenu && mainMenuTab == 1);
+            bool wantRouteMap = (currentUIState == SimulationUIState.MainMenu && mainMenuTab == 2);
+
+            if (cockpitManager != null && (wantHangar != hangarPreviewEnabled || (wantHangar && lastHangarPreviewMode != selectedPropulsion)))
+            {
+                hangarPreviewEnabled = wantHangar;
+                lastHangarPreviewMode = selectedPropulsion;
+                if (wantHangar)
+                {
+                    routeMapPreviewEnabled = false;
+                    if (cosmos2DRoot != null) cosmos2DRoot.SetActive(false);
+                    if (spaceCamera != null) spaceCamera.enabled = false;
+                    cockpitManager.SetHangarPreviewMode(true, selectedPropulsion);
+                }
+                else
+                {
+                    cockpitManager.SetHangarPreviewMode(false, selectedPropulsion);
+                    if (!wantRouteMap) ApplyPerspective();
+                }
+            }
+
+            if (wantRouteMap != routeMapPreviewEnabled)
+            {
+                routeMapPreviewEnabled = wantRouteMap;
+                if (wantRouteMap)
+                {
+                    if (cockpitManager != null)
+                    {
+                        cockpitManager.SetHangarPreviewMode(false, selectedPropulsion);
+                        cockpitManager.DisableCockpitPOV();
+                        cockpitManager.gameObject.SetActive(false);
+                    }
+                    if (cosmos2DRoot != null) cosmos2DRoot.SetActive(true);
+                    if (Camera.main != null)
+                    {
+                        Camera.main.backgroundColor = new Color(0.004f, 0.005f, 0.010f);
+                        Camera.main.clearFlags = CameraClearFlags.SolidColor;
+                    }
+                    if (spaceCamera != null)
+                    {
+                        spaceCamera.enabled = true;
+                        spaceCamera.CenterOnPosition(new Vector3(-6f, 0f, -10f), 38f);
+                    }
+                }
+                else if (!wantHangar)
+                {
+                    ApplyPerspective();
+                }
+            }
+
             if (currentPerspective == ViewPerspective.CockpitPOV3D)
             {
                 if (spaceCamera != null && spaceCamera.enabled)
@@ -285,6 +354,17 @@ namespace Alcubierre
             {
                 Simulate();
             }
+            else if (!isFlying && flightProgress >= 0.999f && !isPaused && !survivalSystem.isMissionFailed && timeWarpMultiplier > 0.0)
+            {
+                // Simulación continua tras aterrizar o entrar en órbita: el reloj, el cielo 3D y las órbitas NO se congelan
+                double dtPost = (double)Time.deltaTime * Math.Max(0.0, timeWarpMultiplier);
+                flightElapsedTimeEarth += dtPost;
+                flightElapsedTimeShip += dtPost;
+                if (spaceshipObj != null && targetBody != null)
+                {
+                    spaceshipObj.transform.position = targetBody.transform.position + new Vector3(0.45f, 0.25f, 0f);
+                }
+            }
 
             // Actualización continua de telemetría hacia las pantallas diegéticas e instrumentos 3D de la nave
             if (cockpitManager != null)
@@ -311,11 +391,15 @@ namespace Alcubierre
                     canLandOnTarget = targetBody != null && targetBody.canLandOnSurface,
                     remainingDistanceKm = currentRemainingDistanceKm,
                     totalDistanceKm = targetBody != null ? targetBody.distanceFromEarthKm : 0.0,
+                    distanceCoveredKm = currentDistanceCoveredKm,
+                    distanceToSunAU = targetBody != null
+                        ? (1.0 + (((targetBody.bodyName.Contains("Luna") ? 1.0 : targetBody.realDistanceAU) - 1.0) * flightProgress))
+                        : 1.0,
                     flightProgress = flightProgress,
                     currentVelocityKms = isFlying ? currentVelocityKms : 0.0,
-                    velocityFractionC = isFlying ? calc.velocityFractionC : 0.0,
-                    lorentzGamma = isFlying ? calc.lorentzGamma : 1.0,
-                    feltGForce = isFlying ? currentGForce : (flightProgress <= 0.001f ? 1.0 : 0.0),
+                    velocityFractionC = isFlying ? currentVelocityFractionC : 0.0,
+                    lorentzGamma = isFlying ? currentLorentzGamma : 1.0,
+                    feltGForce = isFlying ? currentGForce : (flightProgress <= 0.001f && selectedPropulsion == PropulsionMode.Chemical ? 1.0 : 0.0),
                     elapsedTimeEarthSec = flightElapsedTimeEarth,
                     elapsedTimeShipSec = flightElapsedTimeShip,
                     etaEarthSec = etaEarthSec,
@@ -347,7 +431,16 @@ namespace Alcubierre
                     reactorMixturePct = reactorMixturePct,
                     isTerminalLanding = (targetBody != null && targetBody.canLandOnSurface && selectedPropulsion == PropulsionMode.Chemical && flightProgress >= 0.86f),
                     landingAltitudeKm = landingAltitudeKm,
-                    descentVelocityMs = descentVelocityMs
+                    descentVelocityMs = descentVelocityMs,
+                    totalMassKg = currentTotalMassKg,
+                    kineticEnergyJ = currentKineticEnergyJ,
+                    potentialEnergyJ = currentPotentialEnergyJ,
+                    momentumKgMs = currentMomentumKgMs,
+                    localGravityMs2 = currentLocalGravityMs2,
+                    atmosphericDragMs2 = currentAtmosphericDragMs2,
+                    magneticFieldTesla = currentMagneticFieldTesla,
+                    lorentzDeflectionPct = currentLorentzDeflectionPct,
+                    isInertialCoast = isInertialCoast
                 };
 
                 cockpitManager.UpdateActiveCockpitTelemetry(in snapshot, isWarning, isCritical);
@@ -428,9 +521,9 @@ namespace Alcubierre
                     if (Keyboard.current.upArrowKey.isPressed) steerPitch += 1f;
                     if (Keyboard.current.downArrowKey.isPressed) steerPitch -= 1f;
                     if (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed)
-                        manualThrottlePct = Mathf.Clamp(manualThrottlePct + 40f * Time.deltaTime, 0f, 180f);
+                        manualThrottlePct = Mathf.Clamp(manualThrottlePct + 45f * Time.deltaTime, -100f, 180f);
                     if (Keyboard.current.leftCtrlKey.isPressed || Keyboard.current.rightCtrlKey.isPressed)
-                        manualThrottlePct = Mathf.Clamp(manualThrottlePct - 40f * Time.deltaTime, 0f, 180f);
+                        manualThrottlePct = Mathf.Clamp(manualThrottlePct - 45f * Time.deltaTime, -100f, 180f);
 
                     ApplyManualSteer(steerYaw * 30f * Time.deltaTime, steerPitch * 24f * Time.deltaTime);
                 }
@@ -505,6 +598,11 @@ namespace Alcubierre
                     cockpitManager.gameObject.SetActive(false);
                 }
                 if (cosmos2DRoot != null) cosmos2DRoot.SetActive(true);
+                if (Camera.main != null)
+                {
+                    Camera.main.backgroundColor = new Color(0.004f, 0.005f, 0.010f);
+                    Camera.main.clearFlags = CameraClearFlags.SolidColor;
+                }
                 if (spaceCamera != null)
                 {
                     spaceCamera.enabled = true;
@@ -516,64 +614,169 @@ namespace Alcubierre
         /// <summary>
         /// Aplica la configuración completa de una de las 5 misiones precalibradas sobre la nave y los sistemas.
         /// </summary>
+        private int FindDestinationIndex(string keyword, int fallbackIndex = 0)
+        {
+            if (celestialBodies == null || celestialBodies.Count == 0) return fallbackIndex;
+            string kw = keyword.ToLower();
+            for (int i = 0; i < celestialBodies.Count; i++)
+            {
+                if (celestialBodies[i] != null && celestialBodies[i].bodyName.ToLower().Contains(kw))
+                    return i;
+            }
+            return Mathf.Clamp(fallbackIndex, 0, celestialBodies.Count - 1);
+        }
+
         public void ApplyPresetConfiguration(int presetNumber)
         {
+            isPresetMissionActive = true;
+            defaultISMDeflectorForPreset = false;
             switch (presetNumber)
             {
-                case 1: // Luna (Química)
+                // ======================== PROPULSIÓN QUÍMICA (4 MISIONES SEGURAS) ========================
+                case 1: // Química 1: Tierra -> Luna (Referencia Comparativa)
                     selectedPropulsion = PropulsionMode.Chemical;
-                    selectedDestinationIndex = 3; // Luna
+                    selectedDestinationIndex = FindDestinationIndex("Luna", 3);
                     shipConfig.rocketType = RocketArchitecture.ChemicalRocket;
                     shipConfig.fuelType = FuelType.ChemicalCriogenic;
                     shipConfig.thermalProtection = ThermalProtectionSystem.CeramicTiles_25mm;
                     shipConfig.materialTier = ShipMaterialTier.Tier1_Aerospace_AlLi;
-                    shipConfig.shieldThickness = ShieldThickness.Standard_2_5cm;
+                    shipConfig.shieldThickness = ShieldThickness.Reinforced_5cm;
                     shipConfig.fuelLoadingPercentage = 115f;
                     shipConfig.routeProfile = RouteProfile.SafeShieldedCorridor;
                     break;
-                case 2: // Marte (Hohmann Química)
+                case 2: // Química 2: Tierra -> Venus
                     selectedPropulsion = PropulsionMode.Chemical;
-                    selectedDestinationIndex = 4; // Marte
+                    selectedDestinationIndex = FindDestinationIndex("Venus", 2);
                     shipConfig.rocketType = RocketArchitecture.ChemicalRocket;
                     shipConfig.fuelType = FuelType.ChemicalCriogenic;
-                    shipConfig.thermalProtection = ThermalProtectionSystem.CeramicTiles_25mm;
-                    shipConfig.materialTier = ShipMaterialTier.Tier1_Aerospace_AlLi;
-                    shipConfig.shieldThickness = ShieldThickness.Standard_2_5cm;
-                    shipConfig.fuelLoadingPercentage = 115f;
-                    shipConfig.routeProfile = RouteProfile.HohmannElliptic;
-                    break;
-                case 3: // Júpiter (Antimateria 0.15c)
-                    selectedPropulsion = PropulsionMode.Antimatter;
-                    selectedDestinationIndex = 6; // Júpiter
-                    shipConfig.rocketType = RocketArchitecture.AntimatterRocket;
-                    shipConfig.fuelType = FuelType.AntimatterPlasma;
                     shipConfig.thermalProtection = ThermalProtectionSystem.PICAX_Ablative_50mm;
-                    shipConfig.materialTier = ShipMaterialTier.Tier2_Shielded_TungstenHTS;
+                    shipConfig.materialTier = ShipMaterialTier.Tier1_Aerospace_AlLi;
                     shipConfig.shieldThickness = ShieldThickness.Reinforced_5cm;
                     shipConfig.fuelLoadingPercentage = 120f;
-                    shipConfig.routeProfile = RouteProfile.SafeShieldedCorridor;
+                    shipConfig.routeProfile = RouteProfile.HohmannElliptic;
                     break;
-                case 4: // Próxima Centauri (Antimateria 0.50c)
+                case 3: // Química 3: Tierra -> Marte
+                    selectedPropulsion = PropulsionMode.Chemical;
+                    selectedDestinationIndex = FindDestinationIndex("Marte", 4);
+                    shipConfig.rocketType = RocketArchitecture.ChemicalRocket;
+                    shipConfig.fuelType = FuelType.ChemicalCriogenic;
+                    shipConfig.thermalProtection = ThermalProtectionSystem.PICAX_Ablative_50mm;
+                    shipConfig.materialTier = ShipMaterialTier.Tier1_Aerospace_AlLi;
+                    shipConfig.shieldThickness = ShieldThickness.Heavy_10cm;
+                    shipConfig.fuelLoadingPercentage = 120f;
+                    shipConfig.routeProfile = RouteProfile.HohmannElliptic;
+                    break;
+                case 4: // Química 4: Tierra -> Cinturón de Asteroides (Ceres)
+                    selectedPropulsion = PropulsionMode.Chemical;
+                    selectedDestinationIndex = FindDestinationIndex("Ceres", 5);
+                    shipConfig.rocketType = RocketArchitecture.ChemicalRocket;
+                    shipConfig.fuelType = FuelType.ChemicalCriogenic;
+                    shipConfig.thermalProtection = ThermalProtectionSystem.PICAX_Ablative_50mm;
+                    shipConfig.materialTier = ShipMaterialTier.Tier1_Aerospace_AlLi;
+                    shipConfig.shieldThickness = ShieldThickness.Heavy_10cm;
+                    shipConfig.fuelLoadingPercentage = 120f;
+                    shipConfig.routeProfile = RouteProfile.SafeShieldedCorridor;
+                    defaultISMDeflectorForPreset = true;
+                    break;
+
+                // ======================== ANTIMATERIA RELATIVISTA (4 MISIONES SEGURAS) ========================
+                case 5: // Antimateria 1: Tierra -> Luna (Referencia Comparativa Relativista)
                     selectedPropulsion = PropulsionMode.Antimatter;
-                    selectedDestinationIndex = 14; // Próxima Centauri
+                    selectedDestinationIndex = FindDestinationIndex("Luna", 3);
+                    shipConfig.rocketType = RocketArchitecture.AntimatterRocket;
+                    shipConfig.fuelType = FuelType.AntimatterPlasma;
+                    shipConfig.thermalProtection = ThermalProtectionSystem.UHTC_HafniumCarbide_100mm;
+                    shipConfig.materialTier = ShipMaterialTier.Tier2_Shielded_TungstenHTS;
+                    shipConfig.shieldThickness = ShieldThickness.Heavy_10cm;
+                    shipConfig.fuelLoadingPercentage = 120f;
+                    shipConfig.routeProfile = RouteProfile.SafeShieldedCorridor;
+                    defaultISMDeflectorForPreset = true;
+                    break;
+                case 6: // Antimateria 2: Tierra -> Júpiter
+                    selectedPropulsion = PropulsionMode.Antimatter;
+                    selectedDestinationIndex = FindDestinationIndex("Júpiter", 6);
+                    shipConfig.rocketType = RocketArchitecture.AntimatterRocket;
+                    shipConfig.fuelType = FuelType.AntimatterPlasma;
+                    shipConfig.thermalProtection = ThermalProtectionSystem.UHTC_HafniumCarbide_100mm;
+                    shipConfig.materialTier = ShipMaterialTier.Tier2_Shielded_TungstenHTS;
+                    shipConfig.shieldThickness = ShieldThickness.Heavy_10cm;
+                    shipConfig.fuelLoadingPercentage = 120f;
+                    shipConfig.routeProfile = RouteProfile.SafeShieldedCorridor;
+                    defaultISMDeflectorForPreset = true;
+                    break;
+                case 7: // Antimateria 3: Tierra -> Saturno (Anillos 3D)
+                    selectedPropulsion = PropulsionMode.Antimatter;
+                    selectedDestinationIndex = FindDestinationIndex("Saturno", 7);
                     shipConfig.rocketType = RocketArchitecture.AntimatterRocket;
                     shipConfig.fuelType = FuelType.AntimatterPlasma;
                     shipConfig.thermalProtection = ThermalProtectionSystem.UHTC_HafniumCarbide_100mm;
                     shipConfig.materialTier = ShipMaterialTier.Tier2_Shielded_TungstenHTS;
                     shipConfig.shieldThickness = ShieldThickness.Heavy_10cm;
                     shipConfig.fuelLoadingPercentage = 125f;
-                    shipConfig.routeProfile = RouteProfile.DirectMaximumBurn;
+                    shipConfig.routeProfile = RouteProfile.SafeShieldedCorridor;
+                    defaultISMDeflectorForPreset = true;
                     break;
-                case 5: // Próxima Centauri (Alcubierre Warp 10c)
+                case 8: // Antimateria 4: Tierra -> Urano
+                    selectedPropulsion = PropulsionMode.Antimatter;
+                    selectedDestinationIndex = FindDestinationIndex("Urano", 8);
+                    shipConfig.rocketType = RocketArchitecture.AntimatterRocket;
+                    shipConfig.fuelType = FuelType.AntimatterPlasma;
+                    shipConfig.thermalProtection = ThermalProtectionSystem.UHTC_HafniumCarbide_100mm;
+                    shipConfig.materialTier = ShipMaterialTier.Tier2_Shielded_TungstenHTS;
+                    shipConfig.shieldThickness = ShieldThickness.Heavy_10cm;
+                    shipConfig.fuelLoadingPercentage = 125f;
+                    shipConfig.routeProfile = RouteProfile.SafeShieldedCorridor;
+                    defaultISMDeflectorForPreset = true;
+                    break;
+
+                // ======================== CURVATURA ALCUBIERRE WARP (4 MISIONES SEGURAS) ========================
+                case 9: // Alcubierre 1: Tierra -> Luna (Referencia Comparativa Warp 10c)
                     selectedPropulsion = PropulsionMode.WarpDrive;
-                    selectedDestinationIndex = 14; // Próxima Centauri
+                    selectedDestinationIndex = FindDestinationIndex("Luna", 3);
                     shipConfig.rocketType = RocketArchitecture.WarpDriveShip;
                     shipConfig.fuelType = FuelType.ExoticCasimirVacuum;
                     shipConfig.thermalProtection = ThermalProtectionSystem.UHTC_HafniumCarbide_100mm;
                     shipConfig.materialTier = ShipMaterialTier.Tier3_Metamaterial_Casimir;
-                    shipConfig.shieldThickness = ShieldThickness.None_0cm;
+                    shipConfig.shieldThickness = ShieldThickness.Heavy_10cm;
                     shipConfig.fuelLoadingPercentage = 100f;
-                    shipConfig.routeProfile = RouteProfile.DirectMaximumBurn;
+                    shipConfig.routeProfile = RouteProfile.SafeShieldedCorridor;
+                    defaultISMDeflectorForPreset = true;
+                    break;
+                case 10: // Alcubierre 2: Tierra -> Neptuno
+                    selectedPropulsion = PropulsionMode.WarpDrive;
+                    selectedDestinationIndex = FindDestinationIndex("Neptuno", 9);
+                    shipConfig.rocketType = RocketArchitecture.WarpDriveShip;
+                    shipConfig.fuelType = FuelType.ExoticCasimirVacuum;
+                    shipConfig.thermalProtection = ThermalProtectionSystem.UHTC_HafniumCarbide_100mm;
+                    shipConfig.materialTier = ShipMaterialTier.Tier3_Metamaterial_Casimir;
+                    shipConfig.shieldThickness = ShieldThickness.Heavy_10cm;
+                    shipConfig.fuelLoadingPercentage = 100f;
+                    shipConfig.routeProfile = RouteProfile.SafeShieldedCorridor;
+                    defaultISMDeflectorForPreset = true;
+                    break;
+                case 11: // Alcubierre 3: Tierra -> Próxima Centauri (4.24 ly)
+                    selectedPropulsion = PropulsionMode.WarpDrive;
+                    selectedDestinationIndex = FindDestinationIndex("Próxima", 14);
+                    shipConfig.rocketType = RocketArchitecture.WarpDriveShip;
+                    shipConfig.fuelType = FuelType.ExoticCasimirVacuum;
+                    shipConfig.thermalProtection = ThermalProtectionSystem.UHTC_HafniumCarbide_100mm;
+                    shipConfig.materialTier = ShipMaterialTier.Tier3_Metamaterial_Casimir;
+                    shipConfig.shieldThickness = ShieldThickness.Heavy_10cm;
+                    shipConfig.fuelLoadingPercentage = 100f;
+                    shipConfig.routeProfile = RouteProfile.SafeShieldedCorridor;
+                    defaultISMDeflectorForPreset = true;
+                    break;
+                case 12: // Alcubierre 4: Tierra -> Centro Galáctico (Sagitario A* — 26,670 ly)
+                    selectedPropulsion = PropulsionMode.WarpDrive;
+                    selectedDestinationIndex = FindDestinationIndex("Sagitario", 17);
+                    shipConfig.rocketType = RocketArchitecture.WarpDriveShip;
+                    shipConfig.fuelType = FuelType.ExoticCasimirVacuum;
+                    shipConfig.thermalProtection = ThermalProtectionSystem.UHTC_HafniumCarbide_100mm;
+                    shipConfig.materialTier = ShipMaterialTier.Tier3_Metamaterial_Casimir;
+                    shipConfig.shieldThickness = ShieldThickness.Heavy_10cm;
+                    shipConfig.fuelLoadingPercentage = 100f;
+                    shipConfig.routeProfile = RouteProfile.SafeShieldedCorridor;
+                    defaultISMDeflectorForPreset = true;
                     break;
             }
 
@@ -738,20 +941,67 @@ namespace Alcubierre
             // Avance temporal físico estricto: 1x = 1 segundo real por segundo (entre más distancia/lento, más se demora)
             double totalEarthTime = Math.Max(0.01, calc.travelTimeEarthSeconds);
             double dtEarth = (double)Time.deltaTime * Math.Max(0.0, timeWarpMultiplier);
+            double dtVis = Math.Min((double)Time.deltaTime, 0.1);
 
             double totalLoadedFuelKg = (selectedPropulsion == PropulsionMode.Chemical || selectedPropulsion == PropulsionMode.Antimatter)
                 ? calc.fuelMassKg * (shipConfig.fuelLoadingPercentage / 100.0)
                 : 0.0;
             bool fuelExhausted = (selectedPropulsion != PropulsionMode.WarpDrive) && (currentRemainingFuelKg <= 0.001);
+            currentTotalMassKg = effectiveDryMass + Math.Max(0.0, currentRemainingFuelKg);
 
-            // PILOTO AUTOMÁTICO VS MANUAL (con mezcla del reactor y frenado de alunizaje)
+            // 1. GRAVEDAD NEWTONIANA REAL Y ARRASTRE ATMOSFÉRICO SEGÚN MASA DEL CUERPO DOMINANTE
+            double domMassKg = SpaceConstants.SolarMassKg;
+            double domRadiusKm = 696340.0;
+            double localAltKm = 1e6;
+            bool domHasAtm = false;
+            double domSurfaceDensity = 0.0;
+            double domScaleHeight = 8.5;
+
+            if (flightProgress < 0.14f && earthBody != null)
+            {
+                domMassKg = earthBody.massKg;
+                domRadiusKm = earthBody.realRadiusKm;
+                // Antimateria y Alcubierre inician en órbita baja/profunda (sin aire denso); Química despega desde superficie (h = 0 km)
+                localAltKm = (selectedPropulsion == PropulsionMode.Chemical)
+                    ? currentDistanceCoveredKm
+                    : (420.0 + currentDistanceCoveredKm);
+                domHasAtm = earthBody.hasAtmosphere;
+                domSurfaceDensity = earthBody.surfaceAirDensityKgM3;
+                domScaleHeight = earthBody.atmosphereScaleHeightKm;
+            }
+            else if (flightProgress > 0.85f && targetBody != null)
+            {
+                domMassKg = targetBody.massKg;
+                domRadiusKm = targetBody.realRadiusKm;
+                localAltKm = Math.Max(0.0, totalDistance - currentDistanceCoveredKm);
+                domHasAtm = targetBody.hasAtmosphere;
+                domSurfaceDensity = targetBody.surfaceAirDensityKgM3;
+                domScaleHeight = targetBody.atmosphereScaleHeightKm;
+            }
+            else
+            {
+                // Espacio interplanetario / interestelar: gravedad heliocéntrica (o galáctica)
+                domMassKg = (sunBody != null) ? sunBody.massKg : SpaceConstants.SolarMassKg;
+                domRadiusKm = 696340.0;
+                localAltKm = Math.Max(SpaceConstants.KmPerAU * 0.2, currentDistanceCoveredKm + SpaceConstants.KmPerAU);
+            }
+
+            double rFromCenterKm = domRadiusKm + Math.Max(0.0, localAltKm);
+            currentLocalGravityMs2 = PropulsionPhysics.ComputeGravitationalAccelMs2(domMassKg, rFromCenterKm);
+            currentAtmosphericDragMs2 = domHasAtm
+                ? PropulsionPhysics.ComputeAtmosphericDragMs2(localAltKm, currentVelocityKms, currentTotalMassKg, domSurfaceDensity, domScaleHeight)
+                : 0.0;
+
+            // 2. DINÁMICA NEWTONIANA / RELATIVISTA REAL (1ª Y 2ª LEY DE NEWTON + INERCIA EN VACÍO)
             float mixtureFactor = Mathf.Clamp(reactorMixturePct / 100f, 0.70f, 1.30f);
-            float effectiveThrottle = 1.0f;
             float headingProjection = 1.0f;
+            float appliedThrottleFrac = 0f;
+            bool isSolidLandingTarget = targetBody != null && targetBody.canLandOnSurface;
+
             if (isAutopilotEnabled)
             {
                 manualThrottlePct = Mathf.Lerp(manualThrottlePct, 100f, Time.deltaTime * 4f);
-                // Corrección activa de curso por el Piloto Automático (consume combustible adicional proporcional al error corregido)
+                // Corrección activa de curso y reformación orbital automática (consume propelente)
                 float yawStep = Mathf.Min(Mathf.Abs(courseDeviationDeg), 26f * Time.deltaTime);
                 float pitchStep = Mathf.Min(Mathf.Abs(pitchDeviationDeg), 22f * Time.deltaTime);
                 if (yawStep > 0.01f || pitchStep > 0.01f)
@@ -770,43 +1020,125 @@ namespace Alcubierre
                 }
                 if (lateralDriftKm > 0.0 && !fuelExhausted)
                 {
-                    double driftRecovered = Math.Min(lateralDriftKm, totalDistance * 0.015 * Time.deltaTime);
+                    double driftRecovered = Math.Min(lateralDriftKm, totalDistance * 0.025 * Time.deltaTime);
                     lateralDriftKm -= driftRecovered;
+                }
+                if (!fuelExhausted)
+                {
+                    manualOrbitalOffset2D = Vector3.Lerp(manualOrbitalOffset2D, Vector3.zero, Time.deltaTime * 1.8f);
+                }
+
+                // Perfil de velocidad objetivo del Piloto Automático (aceleración inicial -> crucero -> frenado gravitacional terminal)
+                double targetSpeedKms = calc.maxVelocityKms * Mathf.Lerp(0.85f, 1.18f, (mixtureFactor - 0.70f) / 0.60f);
+                if (isSolidLandingTarget && flightProgress >= 0.86f && !fuelExhausted)
+                {
+                    float landT = Mathf.InverseLerp(0.86f, 1.0f, flightProgress);
+                    targetSpeedKms = Math.Max(0.08, calc.maxVelocityKms * (1.0 - 0.88 * Math.Pow(landT, 0.75)));
+                }
+
+                if (fuelExhausted && selectedPropulsion != PropulsionMode.WarpDrive)
+                {
+                    // Sin combustible: 1ª Ley de Newton — la nave sigue por inercia en el espacio (sólo frena si hay atmósfera/gravedad)
+                    appliedThrottleFrac = 0f;
+                    isInertialCoast = true;
+                }
+                else
+                {
+                    double speedErr = targetSpeedKms - currentVelocityKms;
+                    double accelRate = Math.Max(calc.maxVelocityKms * 0.65, 2.0);
+                    double deltaV = Math.Sign(speedErr) * Math.Min(Math.Abs(speedErr), accelRate * dtVis);
+                    currentVelocityKms = Math.Max(0.0, currentVelocityKms + deltaV);
+                    appliedThrottleFrac = Math.Abs(speedErr) > calc.maxVelocityKms * 0.02 ? 1.0f : (selectedPropulsion == PropulsionMode.WarpDrive ? 1.0f : 0.15f);
+                    isInertialCoast = (selectedPropulsion != PropulsionMode.WarpDrive) && (Math.Abs(speedErr) <= calc.maxVelocityKms * 0.02) && (flightProgress > 0.12f && flightProgress < 0.86f);
                 }
             }
             else
             {
-                effectiveThrottle = fuelExhausted ? 0.12f : Mathf.Clamp(manualThrottlePct / 100f, 0f, 1.80f);
+                // MODO MANUAL: Empuje [-100% Retrofreno .. 0% Inercia Pura .. +180% Sobreempuje]
+                appliedThrottleFrac = (fuelExhausted && selectedPropulsion != PropulsionMode.WarpDrive)
+                    ? 0f
+                    : (manualThrottlePct / 100f) * Mathf.Lerp(0.78f, 1.26f, (mixtureFactor - 0.70f) / 0.60f);
+
                 headingProjection = Mathf.Clamp(Mathf.Cos(courseDeviationDeg * Mathf.Deg2Rad) * Mathf.Cos(pitchDeviationDeg * Mathf.Deg2Rad), -0.35f, 1.0f);
 
-                // Acumulación real de deriva lateral si el piloto desvía el rumbo
-                float offAxisAngleRad = Mathf.Deg2Rad * Mathf.Min(85f, Mathf.Sqrt(courseDeviationDeg * courseDeviationDeg + pitchDeviationDeg * pitchDeviationDeg));
-                if (offAxisAngleRad > 0.015f)
+                // Relación de masa instantánea (Tsiolkovsky: al quemar combustible la nave se aligera y acelera más con el mismo empuje)
+                double initialTotalMass = effectiveDryMass + Math.Max(0.0, totalLoadedFuelKg);
+                double massLighteningBoost = Math.Min(2.2, initialTotalMass / Math.Max(100.0, currentTotalMassKg));
+
+                if (selectedPropulsion == PropulsionMode.WarpDrive)
                 {
-                    lateralDriftKm += calc.maxVelocityKms * effectiveThrottle * Mathf.Sin(offAxisAngleRad) * dtEarth * 0.35;
+                    // En Alcubierre: si throttle == 0, la burbuja colapsa suavemente a subluminal; positivo/negativo modula factor Warp
+                    if (Mathf.Abs(manualThrottlePct) < 1.5f)
+                    {
+                        // Conserva deriva orbital subluminal inercial (~7.8 km/s) si se apaga el campo métrico
+                        double subluminalOrbitKms = Math.Min(Math.Abs(currentVelocityKms), 7.8);
+                        currentVelocityKms = Mathf.Lerp((float)currentVelocityKms, (float)subluminalOrbitKms, (float)(dtVis * 2.5));
+                        isInertialCoast = true;
+                    }
+                    else
+                    {
+                        double warpAccelKmsPerSec = calc.maxVelocityKms * 0.55 * appliedThrottleFrac;
+                        currentVelocityKms = Math.Clamp(currentVelocityKms + warpAccelKmsPerSec * dtVis, 0.0, calc.maxVelocityKms * 1.8);
+                        isInertialCoast = false;
+                    }
+                }
+                else
+                {
+                    // Física Mecánica Tradicional + Relativista: a_net = a_motor - a_drag - a_grav
+                    // Si throttle == 0% en el espacio vacío (drag == 0), la velocidad SE MANTIENE CONSTANTE por inercia!
+                    double maxAccelKmsPerSec = Math.Max(calc.maxVelocityKms * 0.42, 0.8) * massLighteningBoost;
+                    double motorAccelKmsPerSec = maxAccelKmsPerSec * appliedThrottleFrac;
+
+                    // Fricción atmosférica real (sólo en atmósfera densa, p. ej. Tierra < 100 km) y tirón gravitacional radial
+                    double dragDecelKmsPerSec = (currentAtmosphericDragMs2 / 1000.0) * (currentVelocityKms >= 0.0 ? 1.0 : -1.0) * Math.Min(12.0, 1.0 + Math.Log10(1.0 + timeWarpMultiplier));
+                    double gravAxialKmsPerSec = (flightProgress < 0.12f ? (currentLocalGravityMs2 / 1000.0) : (flightProgress > 0.86f ? -(currentLocalGravityMs2 / 1000.0) : 0.0));
+
+                    double nextV = currentVelocityKms + (motorAccelKmsPerSec - dragDecelKmsPerSec - gravAxialKmsPerSec) * dtVis;
+                    // Si la nave está en atmósfera y frena hasta 0, se queda estacionaria en 0 (no rebota hacia atrás por drag)
+                    if (Mathf.Abs(manualThrottlePct) < 1.5f && currentAtmosphericDragMs2 > 0.01 && nextV < 0.0)
+                    {
+                        nextV = 0.0;
+                    }
+                    double maxCap = (selectedPropulsion == PropulsionMode.Antimatter)
+                        ? SpaceConstants.SpeedOfLight_kms * 0.85
+                        : calc.maxVelocityKms * 2.4;
+                    currentVelocityKms = Math.Clamp(nextV, 0.0, maxCap);
+                    isInertialCoast = (Math.Abs(appliedThrottleFrac) < 0.02f) && (currentAtmosphericDragMs2 < 0.001) && (currentVelocityKms > 0.01);
+                }
+
+                // Acumulación real de deriva lateral y reformación orbital 2D si el piloto desvía el rumbo
+                float offAxisAngleRad = Mathf.Deg2Rad * Mathf.Min(85f, Mathf.Sqrt(courseDeviationDeg * courseDeviationDeg + pitchDeviationDeg * pitchDeviationDeg));
+                if (offAxisAngleRad > 0.015f && currentVelocityKms > 0.01)
+                {
+                    lateralDriftKm += currentVelocityKms * Mathf.Sin(offAxisAngleRad) * dtEarth * 0.35;
+                    Vector3 startRef = (departureOriginPos != Vector3.zero) ? departureOriginPos : (earthBody != null ? earthBody.transform.position : Vector3.zero);
+                    Vector3 forward2D = (targetBody.transform.position - startRef).normalized;
+                    Vector3 perp2D = new Vector3(-forward2D.y, forward2D.x, 0f);
+                    float yawSign = Mathf.Sign(courseDeviationDeg == 0f ? 1f : courseDeviationDeg);
+                    float visualSpeedNorm = Mathf.Clamp((float)(currentVelocityKms / Math.Max(1.0, calc.maxVelocityKms)), 0.05f, 2.0f);
+                    manualOrbitalOffset2D += perp2D * (yawSign * Mathf.Sin(offAxisAngleRad) * visualSpeedNorm * Time.deltaTime * 1.35f);
+                    manualOrbitalOffset2D = Vector3.ClampMagnitude(manualOrbitalOffset2D, 14.0f);
                 }
             }
 
-            effectiveThrottle *= Mathf.Lerp(0.78f, 1.26f, (mixtureFactor - 0.70f) / 0.60f);
-
             // Evaluación física de Alunizaje / Aterrizaje Terminal (86% -> 100% en cuerpos sólidos con cohete químico)
-            bool isSolidLandingTarget = targetBody != null && targetBody.canLandOnSurface && selectedPropulsion == PropulsionMode.Chemical;
             if (isSolidLandingTarget && flightProgress >= 0.86f)
             {
                 float landT = Mathf.InverseLerp(0.86f, 1.0f, flightProgress);
                 landingAltitudeKm = Math.Max(0.0, (1.0 - landT) * 120.0);
+                double bodySurfaceG = targetBody.surfaceGravityMs2;
+                double orbitalRefMs = Math.Sqrt(2.0 * bodySurfaceG * Math.Max(1000.0, landingAltitudeKm * 1000.0));
                 if (isAutopilotEnabled && !fuelExhausted)
                 {
-                    // Piloto automático ejecuta retrofrenado progresivo hasta ~2.4 m/s
-                    descentVelocityMs = Mathf.Lerp(1450f, 2.4f, Mathf.Pow(landT, 0.78f));
+                    descentVelocityMs = Mathf.Lerp((float)Math.Min(1600.0, orbitalRefMs), 2.4f, Mathf.Pow(landT, 0.78f));
                 }
                 else
                 {
-                    // Manual o sin combustible: depende de retro-empuje aplicado
-                    float retroFactor = fuelExhausted ? 0f : Mathf.Clamp01((manualThrottlePct * mixtureFactor) / 80f);
-                    double idealSpeed = Mathf.Lerp(1450f, 2.8f, Mathf.Pow(landT, 0.78f));
-                    double unbrakedSpeed = Mathf.Lerp(1450f, 420f, landT);
-                    descentVelocityMs = Mathf.Lerp((float)unbrakedSpeed, (float)idealSpeed, retroFactor);
+                    // En manual, frenar en descenso requiere retroempuje (manualThrottlePct < -25% o > 55% en retroorientación)
+                    float retroEffort = fuelExhausted ? 0f : Mathf.Clamp01(Mathf.Abs(manualThrottlePct) / 80f);
+                    double unbrakedSpeed = Math.Max(45.0, Math.Min(1600.0, orbitalRefMs * 0.55));
+                    double idealSpeed = Mathf.Lerp((float)Math.Min(1600.0, orbitalRefMs), 2.8f, Mathf.Pow(landT, 0.78f));
+                    descentVelocityMs = Mathf.Lerp((float)unbrakedSpeed, (float)idealSpeed, retroEffort);
                 }
             }
             else
@@ -815,23 +1147,38 @@ namespace Alcubierre
                 descentVelocityMs = 0.0;
             }
 
+            // 3. INTEGRACIÓN DE DISTANCIA, RELOJ TERRESTRE Y TIEMPO PROPIO RELATIVISTA (EINSTEIN dtau = dt / gamma(v))
+            currentVelocityFractionC = (selectedPropulsion == PropulsionMode.WarpDrive)
+                ? (Math.Abs(currentVelocityKms) / SpaceConstants.SpeedOfLight_kms)
+                : Math.Min(0.999999, Math.Abs(currentVelocityKms) / SpaceConstants.SpeedOfLight_kms);
+            currentLorentzGamma = (selectedPropulsion == PropulsionMode.WarpDrive)
+                ? 1.0
+                : PropulsionPhysics.ComputeLorentzGamma(currentVelocityKms);
+
             if (isRewinding)
             {
-                flightElapsedTimeEarth -= dtEarth;
-                if (flightElapsedTimeEarth <= 0.0)
+                double rewindDist = Math.Max(calc.maxVelocityKms, currentVelocityKms) * dtEarth;
+                currentDistanceCoveredKm = Math.Max(0.0, currentDistanceCoveredKm - rewindDist);
+                flightElapsedTimeEarth = Math.Max(0.0, flightElapsedTimeEarth - dtEarth);
+                flightElapsedTimeShip = Math.Max(0.0, flightElapsedTimeShip - dtEarth / Math.Max(1.0, currentLorentzGamma));
+                if (currentDistanceCoveredKm <= 0.0)
                 {
+                    currentDistanceCoveredKm = 0.0;
                     flightElapsedTimeEarth = 0.0;
+                    flightElapsedTimeShip = 0.0;
                     isRewinding = false;
                 }
             }
             else
             {
-                double dtEffectiveEarth = dtEarth * effectiveThrottle * headingProjection;
-                double nextElapsed = flightElapsedTimeEarth + dtEffectiveEarth;
-                flightElapsedTimeEarth = Math.Max(0.0, nextElapsed);
-                if (flightElapsedTimeEarth >= totalEarthTime)
+                double dDistKm = currentVelocityKms * headingProjection * dtEarth;
+                currentDistanceCoveredKm = Math.Max(0.0, currentDistanceCoveredKm + dDistKm);
+                flightElapsedTimeEarth += dtEarth;
+                flightElapsedTimeShip += dtEarth / Math.Max(1.0, currentLorentzGamma);
+
+                if (currentDistanceCoveredKm >= totalDistance)
                 {
-                    flightElapsedTimeEarth = totalEarthTime;
+                    currentDistanceCoveredKm = totalDistance;
                     flightProgress = 1.0f;
                     isFlying = false;
                     landingAltitudeKm = 0.0;
@@ -854,38 +1201,56 @@ namespace Alcubierre
                 }
             }
 
-            flightProgress = Mathf.Clamp01((float)(flightElapsedTimeEarth / totalEarthTime));
+            flightProgress = Mathf.Clamp01((float)(currentDistanceCoveredKm / Math.Max(1.0, totalDistance)));
+            currentRemainingDistanceKm = Math.Max(0.0, totalDistance - currentDistanceCoveredKm) + lateralDriftKm;
+
+            // Fuerza G real sentida por la tripulación: 0.0 g en vuelo inercial puro o burbuja Alcubierre
+            if (selectedPropulsion == PropulsionMode.WarpDrive)
+            {
+                currentGForce = 0.0;
+            }
+            else if (isInertialCoast || Math.Abs(appliedThrottleFrac) < 0.01f)
+            {
+                currentGForce = (currentAtmosphericDragMs2 / SpaceConstants.StandardGravity);
+            }
+            else
+            {
+                currentGForce = Math.Abs(calc.feltGForce * appliedThrottleFrac) + (currentAtmosphericDragMs2 / SpaceConstants.StandardGravity);
+            }
+
+            // 4. ENERGÍA CINÉTICA (Ek), POTENCIAL GRAVITACIONAL (Ug), MOMENTO (p) Y CAMPO ELECTROMAGNÉTICO (B)
+            currentKineticEnergyJ = PropulsionPhysics.ComputeKineticEnergyJoules(currentTotalMassKg, currentVelocityKms, selectedPropulsion == PropulsionMode.Antimatter);
+            currentPotentialEnergyJ = PropulsionPhysics.ComputeGravitationalPotentialJoules(currentTotalMassKg, domMassKg, rFromCenterKm);
+            currentMomentumKgMs = PropulsionPhysics.ComputeRelativisticMomentum(currentTotalMassKg, currentVelocityKms, selectedPropulsion == PropulsionMode.Antimatter);
+            double baseB = (selectedPropulsion == PropulsionMode.Antimatter) ? 12.4 : (selectedPropulsion == PropulsionMode.WarpDrive ? 8.5 : 4.0);
+            currentMagneticFieldTesla = survivalSystem.isISMDeflectorActive ? baseB * Mathf.Clamp(shieldPowerPct / 100f, 0f, 1.5f) : 0.0;
+            currentLorentzDeflectionPct = survivalSystem.isISMDeflectorActive
+                ? PropulsionPhysics.ComputeLorentzDeflectionEfficiency(currentVelocityKms, currentMagneticFieldTesla) * 100f
+                : 0f;
+
             if (isFlying)
             {
-                string modeTag = isAutopilotEnabled ? "Auto" : $"Manual {manualThrottlePct:F0}%";
+                string modeTag = isAutopilotEnabled ? "Auto" : (isInertialCoast ? "Inercia 0%" : $"Manual {manualThrottlePct:+0;-0;0}%");
                 string descTag = (isSolidLandingTarget && flightProgress >= 0.86f) ? $" | Alt {landingAltitudeKm:N1} km, Desc {descentVelocityMs:F0} m/s" : "";
                 flightStatus = $"En tránsito ({modeTag}) hacia {targetBody.bodyName}... ({(flightProgress * 100f):F1}%){descTag}";
             }
 
-            // Telemetría matemática exacta
-            currentDistanceCoveredKm = totalDistance * flightProgress;
-            currentRemainingDistanceKm = totalDistance * (1.0 - flightProgress) + lateralDriftKm;
-            flightElapsedTimeShip = flightElapsedTimeEarth / Math.Max(1.0, calc.lorentzGamma);
-            currentVelocityKms = calc.maxVelocityKms * effectiveThrottle;
-            currentLorentzGamma = calc.lorentzGamma;
-            currentGForce = calc.feltGForce * effectiveThrottle;
-
             if (selectedPropulsion == PropulsionMode.Chemical || selectedPropulsion == PropulsionMode.Antimatter)
             {
-                // El sobreempuje (>100%) o mezcla rica (>102%) penaliza el gasto de combustible
-                float burnFactor = Mathf.Max(effectiveThrottle, mixtureFactor);
-                if (burnFactor > 1.02f && !fuelExhausted)
+                // Consumo real de propelente proporcional al empuje activo (en inercia 0% NO se consume propelente!)
+                float absThrottle = Mathf.Abs(appliedThrottleFrac);
+                if (absThrottle > 0.02f && !fuelExhausted)
                 {
                     double baseBurnRate = calc.fuelMassKg / totalEarthTime;
-                    extraManualFuelBurnKg += baseBurnRate * (burnFactor * burnFactor - 1.0) * dtEarth;
+                    double penalty = absThrottle > 1.02f ? (absThrottle * absThrottle) : absThrottle;
+                    extraManualFuelBurnKg += baseBurnRate * penalty * dtEarth * 0.45;
                 }
                 if (isSolidLandingTarget && isAutopilotEnabled && flightProgress >= 0.86f && !fuelExhausted)
                 {
-                    // Retrofrenado terminal de alunizaje consume margen adicional
                     double retroRate = (calc.fuelMassKg / totalEarthTime) * 0.35;
                     extraManualFuelBurnKg += retroRate * dtEarth;
                 }
-                double consumedTripFuelKg = calc.fuelMassKg * Mathf.Clamp01(flightProgress) + extraManualFuelBurnKg;
+                double consumedTripFuelKg = calc.fuelMassKg * Mathf.Clamp01(flightProgress) * 0.55 + extraManualFuelBurnKg;
                 currentRemainingFuelKg = Math.Max(0.0, totalLoadedFuelKg - consumedTripFuelKg);
                 fuelExhausted = currentRemainingFuelKg <= 0.001;
             }
@@ -894,18 +1259,18 @@ namespace Alcubierre
                 currentRemainingFuelKg = 0.0; // Warp no gasta masa de reacción
             }
 
-            // Interpolación cinemática de la nave en coordenadas espaciales según el Perfil de Ruta
+            // 5. POSICIÓN 2D + PERTURBACIÓN GRAVITACIONAL REAL DE CUERPOS MASIVOS Y REFORMACIÓN ORBITAL
             if (spaceshipObj != null && earthBody != null)
             {
                 Vector3 startPos = (departureOriginPos != Vector3.zero) ? departureOriginPos : earthBody.transform.position;
                 Vector3 endPos = targetBody.transform.position;
-                Vector3 currentPos;
+                Vector3 basePos;
                 Vector3 tangentDir;
                 float t = flightProgress;
 
                 if (selectedPropulsion == PropulsionMode.WarpDrive || shipConfig.routeProfile == RouteProfile.DirectMaximumBurn)
                 {
-                    currentPos = Vector3.Lerp(startPos, endPos, t);
+                    basePos = Vector3.Lerp(startPos, endPos, t);
                     tangentDir = endPos - startPos;
                 }
                 else
@@ -929,14 +1294,36 @@ namespace Alcubierre
                             break;
                     }
 
-                    currentPos = (1f - t) * (1f - t) * startPos + 2f * (1f - t) * t * midArc + t * t * endPos;
+                    basePos = (1f - t) * (1f - t) * startPos + 2f * (1f - t) * t * midArc + t * t * endPos;
                     tangentDir = 2f * (1f - t) * (midArc - startPos) + 2f * t * (endPos - midArc);
                 }
 
+                // Aproximación gravitacional real en modo Manual hacia cuerpos masivos cercanos (Júpiter, Sol, etc.)
+                if (!isAutopilotEnabled && selectedPropulsion != PropulsionMode.WarpDrive && currentVelocityKms > 0.01)
+                {
+                    Vector3 shipProbe = basePos + manualOrbitalOffset2D;
+                    for (int b = 0; b < celestialBodies.Count; b++)
+                    {
+                        var cb = celestialBodies[b];
+                        if (cb == null || cb == targetBody || cb.massKg < 1e26) continue;
+                        Vector3 toBody = cb.transform.position - shipProbe;
+                        float dist2D = toBody.magnitude;
+                        if (dist2D > 0.8f && dist2D < 6.5f)
+                        {
+                            float massWeight = Mathf.Clamp((float)Math.Log10(cb.massKg / 1e25), 0.2f, 2.5f);
+                            manualOrbitalOffset2D += toBody.normalized * (massWeight / (dist2D * dist2D) * Time.deltaTime * 0.45f);
+                        }
+                    }
+                }
+
+                // La desviación orbital se desvanece suavemente al acercarse al 100% si el piloto automático cierra la inserción
+                float offsetFade = isAutopilotEnabled ? (1f - Mathf.SmoothStep(0.88f, 1.0f, t)) : 1f;
+                Vector3 currentPos = basePos + manualOrbitalOffset2D * offsetFade;
                 spaceshipObj.transform.position = currentPos;
+
                 if (tangentDir != Vector3.zero)
                 {
-                    float angle = Mathf.Atan2(tangentDir.y, tangentDir.x) * Mathf.Rad2Deg;
+                    float angle = Mathf.Atan2(tangentDir.y, tangentDir.x) * Mathf.Rad2Deg - courseDeviationDeg * 0.5f;
                     spaceshipObj.transform.rotation = Quaternion.Euler(0f, 0f, angle - 90f);
                 }
             }
@@ -972,11 +1359,15 @@ namespace Alcubierre
             Vector2 blackHolePos = new Vector2(140f, 16f);
             bool insideBlackHoleAccretion = (Vector2.Distance(ship2D, blackHolePos) < 9.0f);
 
+            bool insideSaturnRings = (targetBody != null && targetBody.bodyName.Contains("Saturno") && flightProgress >= 0.86f);
+            bool insideDebrisZone = insideAsteroidBelt || insideSaturnRings;
+
             string currentHazardName = "";
             if (insidePulsarBeam) currentHazardName = "⚡ Haz Gamma de Púlsar PSR B1257+12";
             else if (insideBlackHoleAccretion) currentHazardName = "🕳️ Disco de Acreción de Cygnus X-1";
             else if (insideSolarCorona) currentHazardName = "☀️ Corona Solar Térmica (T > 2.500 K)";
             else if (insideJupiterMag) currentHazardName = "☣️ Magnetosfera Joviana Sincrotrón";
+            else if (insideSaturnRings) currentHazardName = "🪐 Anillos de Saturno (Rocas y Hielo Orbital)";
             else if (insideAsteroidBelt) currentHazardName = "☄️ Cinturón Principal de Asteroides (Polvo ISM)";
             else if (insideVanAllen) currentHazardName = "⚠️ Cinturón de Van Allen Terrestre";
 
@@ -995,7 +1386,7 @@ namespace Alcubierre
                 insideVanAllen,
                 insideJupiterMag,
                 insideSolarCorona,
-                insideAsteroidBelt,
+                insideDebrisZone,
                 insidePulsarBeam,
                 insideBlackHoleAccretion,
                 currentHazardName,
@@ -1041,10 +1432,27 @@ namespace Alcubierre
         {
             if (trajectoryLine != null && earthBody != null && targetBody != null)
             {
-                Vector3 start = earthBody.transform.position;
+                Vector3 start = (departureOriginPos != Vector3.zero) ? departureOriginPos : earthBody.transform.position;
                 Vector3 end = targetBody.transform.position;
 
-                if (selectedPropulsion == PropulsionMode.WarpDrive || shipConfig.routeProfile == RouteProfile.DirectMaximumBurn)
+                bool hasOrbitalReformation = isFlying && spaceshipObj != null && manualOrbitalOffset2D.sqrMagnitude > 0.015f;
+
+                if (hasOrbitalReformation)
+                {
+                    // Reformación dinámica de órbita: traza nueva curva gravitacional desde la posición real desviada hacia el destino
+                    int segments = 28;
+                    trajectoryLine.positionCount = segments;
+                    Vector3 shipNow = spaceshipObj.transform.position;
+                    Vector3 tangentBias = (end - shipNow).normalized * 2.5f + manualOrbitalOffset2D * 0.65f;
+                    Vector3 reformedMid = Vector3.Lerp(shipNow, end, 0.45f) + tangentBias * 0.5f;
+                    for (int i = 0; i < segments; i++)
+                    {
+                        float t = (float)i / (segments - 1);
+                        Vector3 p = (1f - t) * (1f - t) * shipNow + 2f * (1f - t) * t * reformedMid + t * t * end;
+                        trajectoryLine.SetPosition(i, p);
+                    }
+                }
+                else if (selectedPropulsion == PropulsionMode.WarpDrive || shipConfig.routeProfile == RouteProfile.DirectMaximumBurn)
                 {
                     trajectoryLine.positionCount = 2;
                     trajectoryLine.SetPosition(0, start);
@@ -1133,12 +1541,21 @@ namespace Alcubierre
         {
             if (targetBody == null) return;
             survivalSystem.Reset();
+            survivalSystem.isPresetSafeShielding = isPresetMissionActive;
+            survivalSystem.isISMDeflectorActive = defaultISMDeflectorForPreset || isPresetMissionActive || (selectedPropulsion != PropulsionMode.Chemical && shipConfig.shieldThickness >= ShieldThickness.Reinforced_5cm);
             isMissionSuccessModalOpen = false;
             isFlying = true;
             isRewinding = false;
             flightProgress = 0f;
             flightElapsedTimeEarth = 0.0;
             flightElapsedTimeShip = 0.0;
+            currentDistanceCoveredKm = 0.0;
+            // Química despega desde reposo (0 km/s); Antimateria y Alcubierre parten en órbita LEO (~7.8 km/s)
+            currentVelocityKms = (selectedPropulsion == PropulsionMode.Chemical) ? 0.0 : 7.8;
+            currentVelocityFractionC = currentVelocityKms / SpaceConstants.SpeedOfLight_kms;
+            currentLorentzGamma = 1.0;
+            isInertialCoast = false;
+            manualOrbitalOffset2D = Vector3.zero;
             courseDeviationDeg = 0f;
             pitchDeviationDeg = 0f;
             lateralDriftKm = 0.0;
@@ -1182,6 +1599,15 @@ namespace Alcubierre
             survivalSystem.Reset();
             flightProgress = 0f;
             currentDistanceCoveredKm = 0.0;
+            currentVelocityKms = 0.0;
+            currentVelocityFractionC = 0.0;
+            currentLorentzGamma = 1.0;
+            currentKineticEnergyJ = 0.0;
+            currentPotentialEnergyJ = 0.0;
+            currentMomentumKgMs = 0.0;
+            currentAtmosphericDragMs2 = 0.0;
+            isInertialCoast = false;
+            manualOrbitalOffset2D = Vector3.zero;
             if (cockpitManager != null)
             {
                 cockpitManager.TriggerCatastropheShake(false, 0f);
@@ -1484,15 +1910,13 @@ namespace Alcubierre
         {
             cosmos2DRoot = new GameObject("Cosmos2D_Root");
 
-            // 1. Fondo estelar ultra amplio que cubre todo el plano de coordenadas
-            GameObject bgObj = new GameObject("DeepSpaceBackground");
-            bgObj.transform.SetParent(cosmos2DRoot.transform);
-            bgObj.transform.position = new Vector3(80f, 0f, 20f);
-            bgObj.transform.localScale = new Vector3(1200f, 750f, 1f);
-            var bgRenderer = bgObj.AddComponent<SpriteRenderer>();
-            bgRenderer.sprite = spaceBgSprite;
-            bgRenderer.sortingOrder = -20;
-            bgRenderer.color = new Color(1f, 1f, 1f, 0.40f);
+            // 1. Fondo negro espacial profundo con campo procedural nítido de puntitos estelares (sin PNG borroso)
+            if (Camera.main != null)
+            {
+                Camera.main.backgroundColor = new Color(0.008f, 0.010f, 0.018f);
+                Camera.main.clearFlags = CameraClearFlags.SolidColor;
+            }
+            BuildProcedural2DStarfield(cosmos2DRoot.transform);
 
             // 2. Tierra como origen de referencia en el centro (0, 0, 0)
             GameObject earthObj = new GameObject("Tierra (Origen)");
@@ -1564,6 +1988,62 @@ namespace Alcubierre
 
             // 4. Generar Enjambre realista del Cinturón de Asteroides (entre Marte y Júpiter)
             SpawnAsteroidBeltSwarm(sunCenter, 28f, 35f, 40);
+        }
+
+        private void BuildProcedural2DStarfield(Transform parent)
+        {
+            GameObject starObj = new GameObject("Procedural2D_Starfield");
+            starObj.transform.SetParent(parent, false);
+            starObj.transform.position = new Vector3(85f, 0f, 18f);
+
+            ParticleSystem ps = starObj.AddComponent<ParticleSystem>();
+            var main = ps.main;
+            main.loop = false;
+            main.playOnAwake = false;
+            main.maxParticles = 1100;
+            main.startLifetime = Mathf.Infinity;
+            main.startSpeed = 0f;
+            main.simulationSpace = ParticleSystemSimulationSpace.Local;
+
+            var emission = ps.emission;
+            emission.enabled = false;
+
+            var psRend = starObj.GetComponent<ParticleSystemRenderer>();
+            Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
+            Material mat = new Material(sh);
+            Texture2D dotTex = new Texture2D(16, 16, TextureFormat.RGBA32, false);
+            for (int y = 0; y < 16; y++)
+            {
+                for (int x = 0; x < 16; x++)
+                {
+                    float dx = (x - 7.5f) / 7.5f;
+                    float dy = (y - 7.5f) / 7.5f;
+                    float a = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
+                    dotTex.SetPixel(x, y, new Color(1f, 1f, 1f, a * a));
+                }
+            }
+            dotTex.Apply();
+            mat.mainTexture = dotTex;
+            psRend.material = mat;
+            psRend.sortingOrder = -15;
+
+            var particles = new ParticleSystem.Particle[1100];
+            System.Random rng = new System.Random(42);
+            for (int i = 0; i < particles.Length; i++)
+            {
+                float px = (float)(rng.NextDouble() * 760.0 - 260.0);
+                float py = (float)(rng.NextDouble() * 440.0 - 220.0);
+                particles[i].position = new Vector3(px, py, 0f);
+                particles[i].startSize = 0.25f + (float)rng.NextDouble() * 0.85f;
+                particles[i].remainingLifetime = 1e6f;
+                particles[i].startLifetime = 1e6f;
+                double tint = rng.NextDouble();
+                Color c = tint < 0.72 ? new Color(0.95f, 0.97f, 1f, 0.88f)
+                        : (tint < 0.88 ? new Color(0.75f, 0.88f, 1f, 0.82f)
+                        : new Color(1f, 0.90f, 0.72f, 0.80f));
+                particles[i].startColor = c;
+            }
+            ps.SetParticles(particles, particles.Length);
         }
 
         private void SpawnAsteroidBeltSwarm(Vector3 center, float rMin, float rMax, int count)
@@ -1932,288 +2412,279 @@ namespace Alcubierre
         }
 
         /// <summary>
-        /// Pantalla de inicio centrada con las 5 simulaciones precalibradas, taller de ensamblaje y selector libre.
+        /// Centro de Mando de Navegación Espacial con animaciones de telemetría, 12 misiones prefijadas seguras (4x3),
+        /// Astillero 3D con previsualización giratoria en vivo y Planificador visual interactivo de rutas.
         /// </summary>
         private void DrawMainMenu()
         {
-            GUI.DrawTexture(new Rect(0, 0, 1920, 1080), texVignette);
+            // En Pestaña 1 (Astillero 3D) y Pestaña 2 (Mapa 2D Real) dejamos el visor abierto y transparente
+            if (mainMenuTab == 0)
+            {
+                GUI.DrawTexture(new Rect(0, 0, 1920, 1080), texVignette);
+            }
 
-            float panelW = 1440f;
-            float panelH = 920f;
+            float panelW = 1820f;
+            float panelH = 990f;
             float panelX = (1920f - panelW) * 0.5f;
             float panelY = (1080f - panelH) * 0.5f;
 
-            GUI.Box(new Rect(panelX, panelY, panelW, panelH), "", panelBoxStyle);
+            // Marco de cabecera animado de Centro de Mando
+            GUI.Box(new Rect(panelX, panelY, panelW, 134f), "", panelBoxStyle);
 
-            // Título principal centrado
-            GUILayout.BeginArea(new Rect(panelX + 25, panelY + 18, panelW - 50, 75));
-            GUILayout.Label("🚀 SIMULADOR DE PROPULSIÓN ESPACIAL & MÉTRICA DE ALCUBIERRE", titleStyle);
-            GUILayout.Space(2);
-            GUILayout.Label("Laboratorio Interactivo de Física Astrodinámica: Química • Antimateria • Curvatura Espaciotemporal", subtitleStyle);
+            // Línea de escaneo holográfica animada en la parte superior del panel
+            float scanProgress = (Time.unscaledTime * 0.28f) % 1.0f;
+            float scanW = 340f;
+            float scanX = panelX + scanProgress * (panelW - scanW);
+            GUI.DrawTexture(new Rect(panelX, panelY, panelW, 3f), texPanelAccent);
+            GUI.DrawTexture(new Rect(scanX, panelY, scanW, 4f), texBarCyan);
+
+            // Título y barra de estado vivo con LED pulsante
+            bool pulseOn = Mathf.Sin(Time.unscaledTime * 4.5f) > 0f;
+            string ledColor = pulseOn ? "#35FF99" : "#158855";
+            GUILayout.BeginArea(new Rect(panelX + 24f, panelY + 12f, panelW - 48f, 68f));
+            GUILayout.BeginHorizontal();
+            GUILayout.BeginVertical();
+            GUILayout.Label("🚀 CENTRO DE MANDO ASTRODINÁMICO — SIMULADOR ALCUBIERRE", titleStyle);
+            GUILayout.Label("Laboratorio 3D de Propulsión Espacial • Mecánica Newtoniana • Relatividad Especial • Métrica Warp", subtitleStyle);
+            GUILayout.EndVertical();
+            GUILayout.FlexibleSpace();
+            GUILayout.BeginVertical(GUILayout.Width(380));
+            GUILayout.Space(8);
+            GUILayout.Label($"<color={ledColor}>●</color> <b>SISTEMAS EN LÍNEA</b> | <b>Misiones Seguras:</b> <color=cyan>12</color>", smallStyle);
+            GUILayout.Label($"<b>Nave Activa:</b> <color=#66E6FF>{shipConfig.rocketType}</color> | <b>Destino:</b> <color=#FFD166>{targetBody?.bodyName}</color>", smallStyle);
+            GUILayout.EndVertical();
+            GUILayout.EndHorizontal();
             GUILayout.EndArea();
 
-            // Pestañas de Navegación del Menú Principal
-            GUILayout.BeginArea(new Rect(panelX + 30, panelY + 95, panelW - 60, 44));
+            // Pestañas de Navegación Principales
+            GUILayout.BeginArea(new Rect(panelX + 24f, panelY + 84f, panelW - 48f, 44f));
             GUILayout.BeginHorizontal();
-            GUI.color = (mainMenuTab == 0) ? Color.cyan : Color.white;
-            if (GUILayout.Button("🎯 1. MISIONES DESTACADAS (1 Clic)", buttonSecondaryStyle, GUILayout.Height(38))) mainMenuTab = 0;
-            GUI.color = (mainMenuTab == 1) ? Color.cyan : Color.white;
-            if (GUILayout.Button("🛠️ 2. TALLER DE ENSAMBLAJE & MATERIALES", buttonSecondaryStyle, GUILayout.Height(38))) mainMenuTab = 1;
-            GUI.color = (mainMenuTab == 2) ? Color.cyan : Color.white;
-            if (GUILayout.Button("⚙️ 3. RUTA Y DESTINOS LIBRES", buttonSecondaryStyle, GUILayout.Height(38))) mainMenuTab = 2;
+            GUI.color = (mainMenuTab == 0) ? new Color(0.25f, 0.95f, 1f) : new Color(0.75f, 0.82f, 0.92f);
+            if (GUILayout.Button("🚀 1. MISIONES PREFIJADAS SEGURAS (12 Vuelos • 4x3)", buttonSecondaryStyle, GUILayout.Height(38))) mainMenuTab = 0;
+            GUILayout.Space(10);
+            GUI.color = (mainMenuTab == 1) ? new Color(0.30f, 1f, 0.65f) : new Color(0.75f, 0.82f, 0.92f);
+            if (GUILayout.Button("🛠️ 2. ASTILLERO 3D EN VIVO (Ensamblaje & Previsualización)", buttonSecondaryStyle, GUILayout.Height(38))) mainMenuTab = 1;
+            GUILayout.Space(10);
+            GUI.color = (mainMenuTab == 2) ? new Color(1f, 0.78f, 0.30f) : new Color(0.75f, 0.82f, 0.92f);
+            if (GUILayout.Button("🗺️ 3. PLANIFICADOR & MAPA DE RUTA INTERACTIVO", buttonSecondaryStyle, GUILayout.Height(38))) mainMenuTab = 2;
             GUI.color = Color.white;
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
 
-            float colY = panelY + 148;
-            float colH = 745;
+            float colY = panelY + 144f;
+            float colH = panelH - 154f;
 
             if (mainMenuTab == 0)
             {
-                // PESTAÑA 0: 5 MISIONES DESTACADAS (Acceso Inmediato)
-                float leftColW = 750;
-                GUILayout.BeginArea(new Rect(panelX + 30, colY, leftColW, colH));
-                GUILayout.Label("<b>🎯 5 MISIONES Y SIMULACIONES DESTACADAS (1 Clic):</b>", headerStyle);
+                // =========================================================================
+                // PESTAÑA 0: 12 MISIONES PREFIJADAS SEGURAS EN 3 COLUMNAS COMPARATIVAS
+                // =========================================================================
+                GUI.Box(new Rect(panelX, colY, panelW, colH), "", panelBoxStyle);
+
+                float gap = 18f;
+                float colW = (panelW - 48f - gap * 2f) / 3f;
+                float cardAreaH = colH - 118f;
+
+                // COLUMNA 1: PROPULSIÓN QUÍMICA (4 DESTINOS CERCANOS)
+                float c1X = panelX + 24f;
+                GUI.DrawTexture(new Rect(c1X, colY + 14f, colW, 4f), texBarYellow);
+                GUILayout.BeginArea(new Rect(c1X, colY + 22f, colW, cardAreaH));
+                GUI.color = new Color(1f, 0.75f, 0.25f);
+                GUILayout.Label("<b>🚀 PROPULSIÓN QUÍMICA (LOX/LH2)</b>", headerStyle);
+                GUI.color = Color.white;
+                GUILayout.Label("<i>Cohete vertical Al-Li 2195 • Tsiolkovsky • Destinos cercanos</i>", smallStyle);
                 GUILayout.Space(8);
-
-                DrawPresetButton(1, "🌙 Simulación 1: Tierra ➔ Luna (Química Apolo/Artemis)", 
-                                 "Casco Al-Li 2195 • Aceleración 3.5g • LOX/LH2 • Distancia: 384.400 km • Tiempo: 3 días", 
-                                 new Color(1f, 0.65f, 0.2f));
-
-                DrawPresetButton(2, "🔴 Simulación 2: Tierra ➔ Marte (Hohmann Interplanetario)", 
-                                 "Casco Al-Li 2195 • Transferencia elíptica inercial • Distancia: 78.3M km • Tiempo: 214 días", 
-                                 new Color(1f, 0.45f, 0.25f));
-
-                DrawPresetButton(3, "⚡ Simulación 3: Tierra ➔ Júpiter (Antimateria Relativista)", 
-                                 "Casco Tungsteno HTS • Haz de piones v = 0.15c • Trampa Penning • Distancia: 628M km • Tiempo: 3.8h", 
-                                 new Color(0.85f, 0.35f, 1f));
-
-                DrawPresetButton(4, "🌌 Simulación 4: Tierra ➔ Próxima Centauri (Antimateria 0.50c)", 
-                                 "Casco Blindado Pesado • Dilatación gamma = 1.154 • Tierra: 8.5 años / Nave: 7.3 años • 4.25 ly", 
-                                 new Color(0.70f, 0.40f, 1f));
-
-                DrawPresetButton(5, "🛸 Simulación 5: Tierra ➔ Próxima Centauri (Alcubierre Warp 10c)", 
-                                 "Metamaterial Cuántico Casimir • 10.0c • 0.00g inercial puro • d tau = dt exacto • Tiempo: 155 días", 
-                                 new Color(0.0f, 0.95f, 1f));
-
+                DrawCompactMissionCard(1, PropulsionMode.Chemical, "Luna", "🌙 Tierra ➔ Luna (Referencia)", "Aterrizaje lunar • Al-Li + Blindaje 5cm • Corredor Seguro", new Color(1f, 0.72f, 0.25f));
+                DrawCompactMissionCard(2, PropulsionMode.Chemical, "Venus", "💛 Tierra ➔ Venus", "Atmósfera sulfúrica densa • PICA-X 50mm • Hohmann", new Color(1f, 0.78f, 0.35f));
+                DrawCompactMissionCard(3, PropulsionMode.Chemical, "Marte", "🔴 Tierra ➔ Marte", "Aterrizaje marciano • PICA-X 50mm • Blindaje 10cm", new Color(1f, 0.52f, 0.28f));
+                DrawCompactMissionCard(4, PropulsionMode.Chemical, "Ceres", "☄️ Tierra ➔ Asteroides (Ceres)", "Deflector ISM ON • Blindaje 10cm • Exploración rocosa", new Color(0.95f, 0.65f, 0.32f));
                 GUILayout.EndArea();
 
-                // Columna Derecha: Vista Rápida de la Misión Activa
-                float rightColW = panelW - leftColW - 90;
-                float rightColX = panelX + leftColW + 55;
-                GUILayout.BeginArea(new Rect(rightColX, colY, rightColW, colH));
-                GUILayout.Label("<b>📊 ESTADO DE LA NAVE SELECCIONADA:</b>", headerStyle);
-                GUILayout.Space(10);
+                // COLUMNA 2: ANTIMATERIA RELATIVISTA (4 DESTINOS LEJANOS)
+                float c2X = c1X + colW + gap;
+                GUI.DrawTexture(new Rect(c2X, colY + 14f, colW, 4f), texAlertAmber);
+                GUILayout.BeginArea(new Rect(c2X, colY + 22f, colW, cardAreaH));
+                GUI.color = new Color(0.85f, 0.45f, 1f);
+                GUILayout.Label("<b>⚛️ ANTIMATERIA RELATIVISTA (Beam-Core)</b>", headerStyle);
+                GUI.color = Color.white;
+                GUILayout.Label("<i>Valkyrie Tungsteno HTS • 0.20c–0.35c • Blindaje 10cm + ISM ON</i>", smallStyle);
+                GUILayout.Space(8);
+                DrawCompactMissionCard(5, PropulsionMode.Antimatter, "Luna", "🌙 Tierra ➔ Luna (Referencia)", "Comparativa relativista • Órbita lunar en segundos", new Color(0.82f, 0.50f, 1f));
+                DrawCompactMissionCard(6, PropulsionMode.Antimatter, "Júpiter", "🪐 Tierra ➔ Júpiter (Coloso)", "Inserción orbital • Protección magnetosfera joviana", new Color(0.88f, 0.48f, 1f));
+                DrawCompactMissionCard(7, PropulsionMode.Antimatter, "Saturno", "💍 Tierra ➔ Saturno (Anillos)", "Órbita sobre anillos 3D • Deflector ISM activo", new Color(0.92f, 0.55f, 1f));
+                DrawCompactMissionCard(8, PropulsionMode.Antimatter, "Urano", "💠 Tierra ➔ Urano (Gigante Helado)", "Sistema Solar exterior • UHTC 100mm + Blindaje 10cm", new Color(0.68f, 0.58f, 1f));
+                GUILayout.EndArea();
 
-                MaterialProperties matProps = ShipConfiguration.GetProperties(shipConfig.materialTier);
-                GUILayout.Box($"<b>Chasis Actual:</b> <color=cyan>{matProps.name}</color>\n" +
-                              $"<b>Arquitectura:</b> {shipConfig.rocketType} | <b>Propelente:</b> {shipConfig.fuelType}\n" +
-                              $"<b>Masa Seca Base:</b> {matProps.baseDryMassKg:N0} kg | <b>Blindaje Gamma:</b> {(matProps.gammaShieldFactor * 100f):F1}%\n" +
-                              $"<b>Espesor de Blindaje:</b> {shipConfig.GetShieldThicknessCm()} cm (+{shipConfig.CalculateShieldMassKg():N0} kg)\n" +
-                              $"<b>Protección Térmica:</b> {shipConfig.GetThermalProtectionThicknessMm()} mm (+{shipConfig.CalculateThermalShieldMassKg():N0} kg)\n" +
-                              $"<b>Carga de Combustible:</b> {shipConfig.fuelLoadingPercentage:F0}% ({((shipConfig.fuelLoadingPercentage > 130f) ? "Sobrecarga" : "Nominal")})\n" +
-                              $"<b>Ruta Planificada:</b> {((shipConfig.routeProfile == RouteProfile.SafeShieldedCorridor) ? "Corredor Seguro (Defensa)" : (shipConfig.routeProfile == RouteProfile.HohmannElliptic ? "Transferencia Hohmann" : "Ruta Directa (Aceleración)"))}",
-                              presetCardStyle, GUILayout.Height(155));
+                // COLUMNA 3: CURVATURA ALCUBIERRE WARP (4 DESTINOS EXTREMOS)
+                float c3X = c2X + colW + gap;
+                GUI.DrawTexture(new Rect(c3X, colY + 14f, colW, 4f), texBarCyan);
+                GUILayout.BeginArea(new Rect(c3X, colY + 22f, colW, cardAreaH));
+                GUI.color = new Color(0.20f, 0.96f, 1f);
+                GUILayout.Label("<b>🌌 CURVATURA ALCUBIERRE (Warp 10c–1000c)</b>", headerStyle);
+                GUI.color = Color.white;
+                GUILayout.Label("<i>IXS Enterprise Casimir • 0.00g • Deflexión geodésica + ISM ON</i>", smallStyle);
+                GUILayout.Space(8);
+                DrawCompactMissionCard(9, PropulsionMode.WarpDrive, "Luna", "🌙 Tierra ➔ Luna (Referencia 10c)", "Comparativa Warp • 0.00g inercial • dτ = dt exacto", new Color(0.20f, 0.95f, 1f));
+                DrawCompactMissionCard(10, PropulsionMode.WarpDrive, "Neptuno", "🔵 Tierra ➔ Neptuno (10c)", "Borde del Sistema Solar • Inserción orbital segura", new Color(0.25f, 0.85f, 1f));
+                DrawCompactMissionCard(11, PropulsionMode.WarpDrive, "Próxima", "⭐ Tierra ➔ Próxima Centauri (10c)", "Viaje interestelar 4.24 años luz • Sin riesgo de radiación", new Color(0.30f, 1f, 0.88f));
+                DrawCompactMissionCard(12, PropulsionMode.WarpDrive, "Sagitario", "🕳️ Centro Galáctico (1000c)", "26,670 años luz • Sagitario A* • Blindaje Casimir completo", new Color(0.45f, 0.92f, 1f));
+                GUILayout.EndArea();
 
-                GUILayout.Space(10);
+                // Barra inferior de estado y lanzamiento rápido
+                float footY = colY + colH - 86f;
+                GUI.Box(new Rect(panelX + 24f, footY, panelW - 48f, 72f), "", telemetryCardStyle);
+                GUILayout.BeginArea(new Rect(panelX + 38f, footY + 10f, panelW - 76f, 52f));
+                GUILayout.BeginHorizontal();
                 if (targetBody != null)
                 {
-                    FlightCalculation calc = PropulsionPhysics.CalculateTrip(selectedPropulsion, targetBody.distanceFromEarthKm, shipConfig.GetTotalDryMassKg(), shipConfig.fuelLoadingPercentage);
-                    GUILayout.Box($"<b>Misión Actual:</b> {originBodyName} ➔ <color=cyan>{targetBody.bodyName}</color>\n" +
-                                  $"<b>Distancia:</b> {SpaceConstants.FormatDistance(targetBody.distanceFromEarthKm)}\n" +
-                                  $"<b>Modo Activo:</b> {calc.modeName}\n" +
-                                  $"<b>Tiempo Real Físico (1x):</b> <color=yellow>{SpaceConstants.FormatTime(calc.travelTimeEarthSeconds)}</color>\n" +
-                                  $"<b>Tiempo Tripulación (τ):</b> {SpaceConstants.FormatTime(calc.travelTimeShipSeconds)}\n" +
-                                  $"<b>Propelente Requerido:</b> {calc.fuelMassKg:N0} kg",
-                                  presetCardStyle, GUILayout.Height(135));
+                    FlightCalculation cNow = PropulsionPhysics.CalculateTrip(selectedPropulsion, targetBody.distanceFromEarthKm, shipConfig.GetTotalDryMassKg(), shipConfig.fuelLoadingPercentage);
+                    GUILayout.Label(
+                        $"<b>Misión Seleccionada:</b> <color=cyan>{originBodyName} ➔ {targetBody.bodyName}</color> | <b>Modo:</b> {selectedPropulsion}\n" +
+                        $"<b>Tiempo Real (1x):</b> <color=yellow>{SpaceConstants.FormatTime(cNow.travelTimeEarthSeconds)}</color> | <b>Blindaje:</b> {shipConfig.GetShieldThicknessCm()} cm | <b>Estado:</b> <color=lime>PRECALIBRADO SEGURO</color>",
+                        bodyStyle, GUILayout.Width(1050));
                 }
-
-                GUILayout.Space(14);
-                GUI.color = new Color(0.2f, 1f, 0.6f);
-                if (GUILayout.Button("▶ DESPEGAR AHORA MISMO", buttonPrimaryStyle, GUILayout.Height(52)))
+                GUILayout.FlexibleSpace();
+                if (GUILayout.Button("🛠️ Astillero 3D", buttonSecondaryStyle, GUILayout.Width(175), GUILayout.Height(46))) mainMenuTab = 1;
+                GUILayout.Space(8);
+                GUI.color = new Color(0.22f, 1f, 0.62f);
+                if (GUILayout.Button("▶ DESPEGAR AHORA", buttonPrimaryStyle, GUILayout.Width(250), GUILayout.Height(46)))
                 {
                     StartCustomSimulation();
                 }
                 GUI.color = Color.white;
-                GUILayout.Space(10);
-                if (GUILayout.Button("🛠️ Personalizar Materiales en Astillero ➔", buttonSecondaryStyle, GUILayout.Height(36)))
-                {
-                    mainMenuTab = 1;
-                }
+                GUILayout.EndHorizontal();
                 GUILayout.EndArea();
             }
             else if (mainMenuTab == 1)
             {
-                // PESTAÑA 1: TALLER DE ENSAMBLAJE & MATERIALES (ESTRICTAMENTE CONSTRUCCIÓN DE VEHÍCULO)
-                // Se retiran destinos y perfiles de vuelo (pertenecientes a Pestaña 3).
-                float colW = (panelW - 90) * 0.5f;
+                // =========================================================================
+                // PESTAÑA 1: ASTILLERO 3D EN VIVO (PREVISUALIZACIÓN 3D GIRATORIA AL CENTRO)
+                // =========================================================================
+                float sideW = 490f;
+                float centerX = panelX + sideW + 14f;
+                float centerW = panelW - (sideW * 2f) - 28f;
 
-                // Columna Izquierda: Arquitectura de Cohete, Combustible y Material Estructural
-                GUILayout.BeginArea(new Rect(panelX + 30, colY, colW, colH));
+                // PANEL IZQUIERDO: Arquitectura, Combustible y Chasis
+                GUI.Box(new Rect(panelX, colY, sideW, colH), "", panelBoxStyle);
+                GUILayout.BeginArea(new Rect(panelX + 18f, colY + 14f, sideW - 36f, colH - 24f));
 
-                // 1. Arquitectura de Fuselaje / Nave
-                GUILayout.Label("<b>1. Arquitectura de Fuselaje / Nave (Chasis Base):</b>", headerStyle);
-                GUILayout.Space(2);
-                GUILayout.BeginVertical();
+                GUILayout.Label("<b>1. ARQUITECTURA DE NAVE (ACTUALIZA RENDER 3D):</b>", headerStyle);
+                GUILayout.Space(4);
                 bool isChemRock = (shipConfig.rocketType == RocketArchitecture.ChemicalRocket);
                 bool isAntiRock = (shipConfig.rocketType == RocketArchitecture.AntimatterRocket);
                 bool isWarpRock = (shipConfig.rocketType == RocketArchitecture.WarpDriveShip);
 
                 GUI.color = isChemRock ? Color.cyan : Color.white;
-                if (GUILayout.Button("🚀 Cohete Químico Industrial (Multietapa Al-Li 2195)", buttonSecondaryStyle, GUILayout.Height(32)))
+                if (GUILayout.Button("🚀 Cohete Químico Vertical (LOX/LH2)", buttonSecondaryStyle, GUILayout.Height(36)))
                 {
                     shipConfig.rocketType = RocketArchitecture.ChemicalRocket;
                     selectedPropulsion = PropulsionMode.Chemical;
                     shipConfig.fuelType = FuelType.ChemicalCriogenic;
                     shipConfig.materialTier = ShipMaterialTier.Tier1_Aerospace_AlLi;
-                    shipConfig.shieldThickness = ShieldThickness.Standard_2_5cm;
+                    shipConfig.shieldThickness = ShieldThickness.Reinforced_5cm;
                     shipConfig.thermalProtection = ThermalProtectionSystem.CeramicTiles_25mm;
                     shipConfig.fuelLoadingPercentage = 115f;
-                    if (cockpitManager != null) cockpitManager.SetCockpitMode(selectedPropulsion);
                 }
-
                 GUI.color = isAntiRock ? Color.cyan : Color.white;
-                if (GUILayout.Button("⚛️ Viga Tensora Valkyrie (Bobinas y Trampa Penning)", buttonSecondaryStyle, GUILayout.Height(32)))
+                if (GUILayout.Button("⚛️ Viga Valkyrie Antimateria (Penning Sellado)", buttonSecondaryStyle, GUILayout.Height(36)))
                 {
                     shipConfig.rocketType = RocketArchitecture.AntimatterRocket;
                     selectedPropulsion = PropulsionMode.Antimatter;
                     shipConfig.fuelType = FuelType.AntimatterPlasma;
                     shipConfig.materialTier = ShipMaterialTier.Tier2_Shielded_TungstenHTS;
-                    shipConfig.shieldThickness = ShieldThickness.Reinforced_5cm;
-                    shipConfig.thermalProtection = ThermalProtectionSystem.PICAX_Ablative_50mm;
-                    shipConfig.fuelLoadingPercentage = 100f;
-                    if (cockpitManager != null) cockpitManager.SetCockpitMode(selectedPropulsion);
+                    shipConfig.shieldThickness = ShieldThickness.Heavy_10cm;
+                    shipConfig.thermalProtection = ThermalProtectionSystem.UHTC_HafniumCarbide_100mm;
+                    shipConfig.fuelLoadingPercentage = 120f;
                 }
-
                 GUI.color = isWarpRock ? Color.cyan : Color.white;
-                if (GUILayout.Button("🌌 Nave Cuántica Alcubierre (Anillo Toroidal Casimir)", buttonSecondaryStyle, GUILayout.Height(32)))
+                if (GUILayout.Button("🌌 IXS Enterprise Alcubierre (Anillos Casimir)", buttonSecondaryStyle, GUILayout.Height(36)))
                 {
                     shipConfig.rocketType = RocketArchitecture.WarpDriveShip;
                     selectedPropulsion = PropulsionMode.WarpDrive;
                     shipConfig.fuelType = FuelType.ExoticCasimirVacuum;
                     shipConfig.materialTier = ShipMaterialTier.Tier3_Metamaterial_Casimir;
-                    shipConfig.shieldThickness = ShieldThickness.Standard_2_5cm;
+                    shipConfig.shieldThickness = ShieldThickness.Heavy_10cm;
                     shipConfig.thermalProtection = ThermalProtectionSystem.UHTC_HafniumCarbide_100mm;
                     shipConfig.fuelLoadingPercentage = 100f;
-                    if (cockpitManager != null) cockpitManager.SetCockpitMode(selectedPropulsion);
                 }
                 GUI.color = Color.white;
-                GUILayout.EndVertical();
 
-                GUILayout.Space(8);
-                // 2. Tipo de Propelente Embarcado (Libre selección para permitir catástrofes)
-                GUILayout.Label("<b>2. Tipo de Propelente Embarcado (Libre Selección):</b>", headerStyle);
-                GUILayout.Space(2);
-                GUILayout.BeginVertical();
-                bool isChemFuel = (shipConfig.fuelType == FuelType.ChemicalCriogenic);
-                bool isAntiFuel = (shipConfig.fuelType == FuelType.AntimatterPlasma);
-                bool isExotFuel = (shipConfig.fuelType == FuelType.ExoticCasimirVacuum);
-
-                GUI.color = isChemFuel ? Color.cyan : Color.white;
-                if (GUILayout.Button("💧 Criogénico LOX/LH2 (450 s Isp - Combustión Química)", buttonSecondaryStyle, GUILayout.Height(30)))
-                    shipConfig.fuelType = FuelType.ChemicalCriogenic;
-
-                GUI.color = isAntiFuel ? Color.cyan : Color.white;
-                if (GUILayout.Button("⚡ Plasma de Antimateria (Antiprotones 187 MeV / Haz Piones)", buttonSecondaryStyle, GUILayout.Height(30)))
-                    shipConfig.fuelType = FuelType.AntimatterPlasma;
-
-                GUI.color = isExotFuel ? Color.cyan : Color.white;
-                if (GUILayout.Button("🔷 Fluctuaciones de Vacío Cuántico Casimir (rho < 0)", buttonSecondaryStyle, GUILayout.Height(30)))
-                    shipConfig.fuelType = FuelType.ExoticCasimirVacuum;
+                GUILayout.Space(12);
+                GUILayout.Label("<b>2. PROPELENTE EMBARCADO:</b>", headerStyle);
+                GUI.color = (shipConfig.fuelType == FuelType.ChemicalCriogenic) ? Color.cyan : Color.white;
+                if (GUILayout.Button("💧 Criogénico LOX/LH2 (452 s Isp)", buttonSecondaryStyle, GUILayout.Height(32))) shipConfig.fuelType = FuelType.ChemicalCriogenic;
+                GUI.color = (shipConfig.fuelType == FuelType.AntimatterPlasma) ? Color.cyan : Color.white;
+                if (GUILayout.Button("⚡ Plasma Antimateria p-p̄ (187 MeV)", buttonSecondaryStyle, GUILayout.Height(32))) shipConfig.fuelType = FuelType.AntimatterPlasma;
+                GUI.color = (shipConfig.fuelType == FuelType.ExoticCasimirVacuum) ? Color.cyan : Color.white;
+                if (GUILayout.Button("🔷 Vacío Cuántico Casimir (ρ < 0)", buttonSecondaryStyle, GUILayout.Height(32))) shipConfig.fuelType = FuelType.ExoticCasimirVacuum;
                 GUI.color = Color.white;
-                GUILayout.EndVertical();
 
-                GUILayout.Space(8);
-                // 3. Material Estructural del Casco
-                GUILayout.Label("<b>3. Material Estructural del Casco:</b>", headerStyle);
-                GUILayout.Space(2);
-                GUILayout.BeginVertical();
-                bool isT1 = (shipConfig.materialTier == ShipMaterialTier.Tier1_Aerospace_AlLi);
-                bool isT2 = (shipConfig.materialTier == ShipMaterialTier.Tier2_Shielded_TungstenHTS);
-                bool isT3 = (shipConfig.materialTier == ShipMaterialTier.Tier3_Metamaterial_Casimir);
-
-                GUI.color = isT1 ? Color.cyan : Color.white;
-                if (GUILayout.Button("🚀 Tier 1: Aleación Al-Li 2195 & Titanio CFRP (Liviano)", buttonSecondaryStyle, GUILayout.Height(30)))
-                    shipConfig.materialTier = ShipMaterialTier.Tier1_Aerospace_AlLi;
-
-                GUI.color = isT2 ? Color.cyan : Color.white;
-                if (GUILayout.Button("⚛️ Tier 2: Tungsteno, Berilio & Superconductores HTS", buttonSecondaryStyle, GUILayout.Height(30)))
-                    shipConfig.materialTier = ShipMaterialTier.Tier2_Shielded_TungstenHTS;
-
-                GUI.color = isT3 ? Color.cyan : Color.white;
-                if (GUILayout.Button("🌌 Tier 3: Metamaterial Hiperbólico & Grafeno Casimir", buttonSecondaryStyle, GUILayout.Height(30)))
-                    shipConfig.materialTier = ShipMaterialTier.Tier3_Metamaterial_Casimir;
+                GUILayout.Space(12);
+                GUILayout.Label("<b>3. MATERIAL ESTRUCTURAL DEL CASCO:</b>", headerStyle);
+                GUI.color = (shipConfig.materialTier == ShipMaterialTier.Tier1_Aerospace_AlLi) ? Color.cyan : Color.white;
+                if (GUILayout.Button("🚀 Tier 1: Aleación Al-Li 2195 & CFRP", buttonSecondaryStyle, GUILayout.Height(32))) shipConfig.materialTier = ShipMaterialTier.Tier1_Aerospace_AlLi;
+                GUI.color = (shipConfig.materialTier == ShipMaterialTier.Tier2_Shielded_TungstenHTS) ? Color.cyan : Color.white;
+                if (GUILayout.Button("⚛️ Tier 2: Tungsteno, Berilio & HTS", buttonSecondaryStyle, GUILayout.Height(32))) shipConfig.materialTier = ShipMaterialTier.Tier2_Shielded_TungstenHTS;
+                GUI.color = (shipConfig.materialTier == ShipMaterialTier.Tier3_Metamaterial_Casimir) ? Color.cyan : Color.white;
+                if (GUILayout.Button("🌌 Tier 3: Metamaterial Hiperbólico Casimir", buttonSecondaryStyle, GUILayout.Height(32))) shipConfig.materialTier = ShipMaterialTier.Tier3_Metamaterial_Casimir;
                 GUI.color = Color.white;
-                GUILayout.EndVertical();
 
+                GUILayout.Space(10);
                 MaterialProperties curProps = ShipConfiguration.GetProperties(shipConfig.materialTier);
-                GUILayout.Space(4);
-                GUILayout.Box($"<b>Chasis:</b> {curProps.name}\n" +
-                              $"<b>Masa Base:</b> {curProps.baseDryMassKg:N0} kg | <b>Límite Seguro:</b> {(curProps.maxSafeSpeedFractionC >= 1.0 ? $"{curProps.maxSafeSpeedFractionC:F0}c" : $"{(curProps.maxSafeSpeedFractionC * 100f):F2}% c")}\n" +
-                              $"<b>Atenuación Gamma:</b> {(curProps.gammaShieldFactor * 100f):F1}% | <b>Disipación Térmica:</b> {(curProps.thermalDissipationRating * 100f):F0}% | <b>Tracción:</b> {curProps.tensileYieldStrengthMPa:N0} MPa",
-                              presetCardStyle, GUILayout.Height(62));
-
+                GUILayout.Box($"<b>Chasis:</b> <color=cyan>{curProps.name}</color>\n" +
+                              $"<b>Masa Base:</b> {curProps.baseDryMassKg:N0} kg | <b>Atenuación Gamma:</b> {(curProps.gammaShieldFactor * 100f):F1}%\n" +
+                              $"<b>Disipación Térmica:</b> {(curProps.thermalDissipationRating * 100f):F0}% | <b>Tracción:</b> {curProps.tensileYieldStrengthMPa:N0} MPa",
+                              presetCardStyle, GUILayout.Height(90));
                 GUILayout.EndArea();
 
-                // Columna Derecha: TPS, HVL, Combustible y Diagnóstico Técnico
-                float rightColX = panelX + colW + 60;
-                GUILayout.BeginArea(new Rect(rightColX, colY, colW, colH));
+                // VISOR CENTRAL TRANSPARENTE (RENDER 3D GIRATORIO EN TIEMPO REAL)
+                GUI.DrawTexture(new Rect(centerX, colY, centerW, 3f), texBarCyan);
+                GUI.DrawTexture(new Rect(centerX, colY + colH - 3f, centerW, 3f), texBarCyan);
+                GUI.Box(new Rect(centerX + 16f, colY + 14f, centerW - 32f, 44f), "", telemetryCardStyle);
+                GUI.Label(new Rect(centerX + 28f, colY + 23f, centerW - 56f, 28f),
+                    $"<b>🛸 PREVISUALIZACIÓN 3D EN TIEMPO REAL (ROTACIÓN ORBITAL 360°) — <color=cyan>{shipConfig.rocketType}</color></b>", bodyStyle);
 
-                // 4. Sistema de Protección Térmica (TPS)
-                GUILayout.Label("<b>4. Protección Térmica contra Fricción (TPS):</b>", headerStyle);
-                GUILayout.Space(2);
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Toggle(shipConfig.thermalProtection == ThermalProtectionSystem.None_0mm, "0 mm", buttonSecondaryStyle, GUILayout.Height(28)))
-                    shipConfig.thermalProtection = ThermalProtectionSystem.None_0mm;
-                if (GUILayout.Toggle(shipConfig.thermalProtection == ThermalProtectionSystem.CeramicTiles_25mm, "25 mm", buttonSecondaryStyle, GUILayout.Height(28)))
-                    shipConfig.thermalProtection = ThermalProtectionSystem.CeramicTiles_25mm;
-                if (GUILayout.Toggle(shipConfig.thermalProtection == ThermalProtectionSystem.PICAX_Ablative_50mm, "50 mm", buttonSecondaryStyle, GUILayout.Height(28)))
-                    shipConfig.thermalProtection = ThermalProtectionSystem.PICAX_Ablative_50mm;
-                if (GUILayout.Toggle(shipConfig.thermalProtection == ThermalProtectionSystem.UHTC_HafniumCarbide_100mm, "100 mm", buttonSecondaryStyle, GUILayout.Height(28)))
-                    shipConfig.thermalProtection = ThermalProtectionSystem.UHTC_HafniumCarbide_100mm;
-                GUILayout.EndHorizontal();
-                double tpsMass = shipConfig.CalculateThermalShieldMassKg();
-                GUILayout.Label($"Escudo Térmico: <b>+{tpsMass:N0} kg</b> ({shipConfig.GetThermalProtectionThicknessMm()} mm)", smallStyle);
+                GUI.Box(new Rect(centerX + 16f, colY + colH - 76f, centerW - 32f, 62f), "", telemetryCardStyle);
+                GUI.Label(new Rect(centerX + 28f, colY + colH - 68f, centerW - 56f, 48f),
+                    $"<b>Masa Seca Total:</b> <color=cyan>{shipConfig.GetTotalDryMassKg():N0} kg</color>  |  <b>Blindaje HVL:</b> {shipConfig.GetShieldThicknessCm()} cm  |  <b>TPS:</b> {shipConfig.GetThermalProtectionThicknessMm()} mm\n" +
+                    $"<i>Cambia la arquitectura, material o combustible en los paneles laterales para actualizar la configuración de la nave.</i>", smallStyle);
 
-                GUILayout.Space(6);
-                // 5. Blindaje de Radiación (HVL)
-                GUILayout.Label("<b>5. Espesor de Blindaje de Radiación (HVL):</b>", headerStyle);
-                GUILayout.Space(2);
+                // PANEL DERECHO: TPS, Blindaje, Combustible y Diagnóstico
+                float rightX = centerX + centerW + 14f;
+                GUI.Box(new Rect(rightX, colY, sideW, colH), "", panelBoxStyle);
+                GUILayout.BeginArea(new Rect(rightX + 18f, colY + 14f, sideW - 36f, colH - 24f));
+
+                GUILayout.Label("<b>4. PROTECCIÓN TÉRMICA (TPS):</b>", headerStyle);
                 GUILayout.BeginHorizontal();
-                if (GUILayout.Toggle(shipConfig.shieldThickness == ShieldThickness.None_0cm, "0 cm", buttonSecondaryStyle, GUILayout.Height(28)))
-                    shipConfig.shieldThickness = ShieldThickness.None_0cm;
-                if (GUILayout.Toggle(shipConfig.shieldThickness == ShieldThickness.Standard_2_5cm, "2.5 cm", buttonSecondaryStyle, GUILayout.Height(28)))
-                    shipConfig.shieldThickness = ShieldThickness.Standard_2_5cm;
-                if (GUILayout.Toggle(shipConfig.shieldThickness == ShieldThickness.Reinforced_5cm, "5 cm", buttonSecondaryStyle, GUILayout.Height(28)))
-                    shipConfig.shieldThickness = ShieldThickness.Reinforced_5cm;
-                if (GUILayout.Toggle(shipConfig.shieldThickness == ShieldThickness.Heavy_10cm, "10 cm", buttonSecondaryStyle, GUILayout.Height(28)))
-                    shipConfig.shieldThickness = ShieldThickness.Heavy_10cm;
+                if (GUILayout.Toggle(shipConfig.thermalProtection == ThermalProtectionSystem.None_0mm, "0 mm", buttonSecondaryStyle, GUILayout.Height(30))) shipConfig.thermalProtection = ThermalProtectionSystem.None_0mm;
+                if (GUILayout.Toggle(shipConfig.thermalProtection == ThermalProtectionSystem.CeramicTiles_25mm, "25 mm", buttonSecondaryStyle, GUILayout.Height(30))) shipConfig.thermalProtection = ThermalProtectionSystem.CeramicTiles_25mm;
+                if (GUILayout.Toggle(shipConfig.thermalProtection == ThermalProtectionSystem.PICAX_Ablative_50mm, "50 mm", buttonSecondaryStyle, GUILayout.Height(30))) shipConfig.thermalProtection = ThermalProtectionSystem.PICAX_Ablative_50mm;
+                if (GUILayout.Toggle(shipConfig.thermalProtection == ThermalProtectionSystem.UHTC_HafniumCarbide_100mm, "100 mm", buttonSecondaryStyle, GUILayout.Height(30))) shipConfig.thermalProtection = ThermalProtectionSystem.UHTC_HafniumCarbide_100mm;
                 GUILayout.EndHorizontal();
-                double shieldMass = shipConfig.CalculateShieldMassKg();
+
+                GUILayout.Space(10);
+                GUILayout.Label("<b>5. BLINDAJE DE RADIACIÓN (HVL):</b>", headerStyle);
+                GUILayout.BeginHorizontal();
+                if (GUILayout.Toggle(shipConfig.shieldThickness == ShieldThickness.None_0cm, "0 cm", buttonSecondaryStyle, GUILayout.Height(30))) shipConfig.shieldThickness = ShieldThickness.None_0cm;
+                if (GUILayout.Toggle(shipConfig.shieldThickness == ShieldThickness.Standard_2_5cm, "2.5 cm", buttonSecondaryStyle, GUILayout.Height(30))) shipConfig.shieldThickness = ShieldThickness.Standard_2_5cm;
+                if (GUILayout.Toggle(shipConfig.shieldThickness == ShieldThickness.Reinforced_5cm, "5 cm", buttonSecondaryStyle, GUILayout.Height(30))) shipConfig.shieldThickness = ShieldThickness.Reinforced_5cm;
+                if (GUILayout.Toggle(shipConfig.shieldThickness == ShieldThickness.Heavy_10cm, "10 cm", buttonSecondaryStyle, GUILayout.Height(30))) shipConfig.shieldThickness = ShieldThickness.Heavy_10cm;
+                GUILayout.EndHorizontal();
+
+                GUILayout.Space(12);
                 double totalDry = shipConfig.GetTotalDryMassKg();
-                GUILayout.Label($"Blindaje extra: <b>+{shieldMass:N0} kg</b> | <b>Masa Seca Total Nave (m_f): {totalDry:N0} kg</b>", smallStyle);
-
-                GUILayout.Space(6);
-                // 6. Gestión de Carga de Combustible (%)
-                string section6Title = (selectedPropulsion == PropulsionMode.WarpDrive)
-                    ? "<b>6. Banco de Energía Exótica Casimir Embarcado:</b>"
-                    : "<b>6. Gestión de Carga de Propelente Embarcado:</b>";
-                GUILayout.Label(section6Title, headerStyle);
                 FlightCalculation calcForTarget = (targetBody != null)
                     ? PropulsionPhysics.CalculateTrip(selectedPropulsion, targetBody.distanceFromEarthKm, totalDry, 100f)
                     : default;
                 double nominalFuel = calcForTarget.fuelMassKg;
-                double actualLoadedFuel = nominalFuel * (shipConfig.fuelLoadingPercentage / 100.0);
 
+                GUILayout.Label(selectedPropulsion == PropulsionMode.WarpDrive ? "<b>6. BANCO DE ENERGÍA CASIMIR:</b>" : "<b>6. CARGA DE PROPELENTE (%):</b>", headerStyle);
                 GUILayout.BeginHorizontal();
-                string loadDesc = (selectedPropulsion == PropulsionMode.WarpDrive)
-                    ? $"Carga Banco: <b>{shipConfig.fuelLoadingPercentage:F0}%</b> ({calcForTarget.exoticEnergyJoules * (shipConfig.fuelLoadingPercentage / 100.0):E2} J)"
-                    : $"Carga: <b>{shipConfig.fuelLoadingPercentage:F0}%</b> ({actualLoadedFuel:N0} kg)";
-                GUILayout.Label(loadDesc, bodyStyle, GUILayout.Width(220));
+                GUILayout.Label($"<b>{shipConfig.fuelLoadingPercentage:F0}%</b>", bodyStyle, GUILayout.Width(60));
                 shipConfig.fuelLoadingPercentage = GUILayout.HorizontalSlider(shipConfig.fuelLoadingPercentage, 20f, 250f);
                 GUILayout.EndHorizontal();
 
-                Rect gaugeRect = GUILayoutUtility.GetRect(colW - 20, 14);
+                Rect gaugeRect = GUILayoutUtility.GetRect(sideW - 50f, 14f);
                 GUI.DrawTexture(gaugeRect, texPanelAccent);
                 float fillW = (gaugeRect.width * (shipConfig.fuelLoadingPercentage / 250f));
                 GUI.DrawTexture(new Rect(gaugeRect.x, gaugeRect.y, fillW, gaugeRect.height), (shipConfig.fuelLoadingPercentage <= 130f) ? texBarGreen : ((shipConfig.fuelLoadingPercentage <= 180f) ? texBarYellow : texBarRed));
@@ -2223,152 +2694,132 @@ namespace Alcubierre
                 GUILayout.Label($"<b>{verdict.fuelVerdict}</b>", smallStyle);
                 GUI.color = Color.white;
 
-                GUILayout.Space(6);
-                // 7. Diagnóstico Técnico del Astillero
-                GUILayout.Label("<b>7. Diagnóstico Técnico del Astillero:</b>", headerStyle);
-                GUI.color = verdict.hasCriticalRisk ? new Color(1f, 0.25f, 0.25f) : (verdict.hasWarning ? new Color(1f, 0.85f, 0.2f) : new Color(0.2f, 1f, 0.4f));
-                GUILayout.Box($"<b>{verdict.title}</b>\n\n{verdict.detailedReport}", presetCardStyle, GUILayout.Height(100));
+                GUILayout.Space(10);
+                GUILayout.Label("<b>7. DIAGNÓSTICO DEL ASTILLERO:</b>", headerStyle);
+                GUI.color = verdict.hasCriticalRisk ? new Color(1f, 0.3f, 0.3f) : (verdict.hasWarning ? new Color(1f, 0.85f, 0.25f) : new Color(0.25f, 1f, 0.55f));
+                GUILayout.Box($"<b>{verdict.title}</b>\n\n{verdict.detailedReport}", presetCardStyle, GUILayout.Height(145));
                 GUI.color = Color.white;
 
-                GUILayout.Space(10);
-                // Botones de Lanzamiento
-                GUI.color = verdict.hasCriticalRisk ? new Color(1f, 0.35f, 0.35f) : new Color(0.2f, 1f, 0.6f);
-                string launchLabel = verdict.hasCriticalRisk 
-                    ? "⛔ PROBAR NAVE CON RIESGO CRÍTICO (SIMULAR CATÁSTROFE)" 
-                    : "▶ PROBAR NAVE EN VUELO (SIMULAR RESULTADO)";
-                if (GUILayout.Button(launchLabel, buttonPrimaryStyle, GUILayout.Height(46)))
+                GUILayout.FlexibleSpace();
+                GUI.color = verdict.hasCriticalRisk ? new Color(1f, 0.35f, 0.35f) : new Color(0.22f, 1f, 0.62f);
+                string launchLabel = verdict.hasCriticalRisk ? "⛔ PROBAR CON RIESGO CRÍTICO" : "▶ LANZAR NAVE EN CABINA 3D";
+                if (GUILayout.Button(launchLabel, buttonPrimaryStyle, GUILayout.Height(48)))
                 {
                     StartCustomSimulation();
                 }
                 GUI.color = Color.white;
-
                 GUILayout.Space(8);
-                if (GUILayout.Button("⚙️ Planificar Ruta y Destinos (Pestaña 3) ➔", buttonSecondaryStyle, GUILayout.Height(34)))
+                if (GUILayout.Button("🗺️ Ir al Planificador & Mapa de Ruta ➔", buttonSecondaryStyle, GUILayout.Height(36)))
                 {
                     mainMenuTab = 2;
                 }
-
                 GUILayout.EndArea();
             }
             else
             {
-                // PESTAÑA 2: RUTA Y DESTINOS LIBRES (PLANIFICACIÓN DE MISIÓN Y NAVEGACIÓN)
-                float leftColW = 560;
-                GUILayout.BeginArea(new Rect(panelX + 30, colY, leftColW, colH));
-                GUILayout.Label("<b>🎯 SELECCIÓN DE DESTINO ASTRONÓMICO (15 CUERPOS):</b>", headerStyle);
-                GUILayout.Label("<i>Elige el objetivo del viaje en el Sistema Solar o espacio interestelar:</i>", smallStyle);
+                // =========================================================================
+                // PESTAÑA 2: PLANIFICADOR SOBRE EL MAPA 2D REAL EN VIVO (SIN PIXELADO)
+                // =========================================================================
+                float leftColW = 430f;
+                GUI.Box(new Rect(panelX, colY, leftColW, colH), "", panelBoxStyle);
+                GUILayout.BeginArea(new Rect(panelX + 16f, colY + 14f, leftColW - 32f, colH - 24f));
+                GUILayout.Label("<b>🎯 DESTINOS ASTRONÓMICOS</b>", headerStyle);
+                GUILayout.Label("<i>Rocosos: Aterrizaje  •  Gaseosos/Estrellas: Órbita</i>", smallStyle);
                 GUILayout.Space(6);
 
-                destScrollPos = GUILayout.BeginScrollView(destScrollPos, GUILayout.Height(640));
+                destScrollPos = GUILayout.BeginScrollView(destScrollPos, GUILayout.Height(colH - 80f));
                 for (int i = 0; i < celestialBodies.Count; i++)
                 {
                     var body = celestialBodies[i];
                     bool isSel = (i == selectedDestinationIndex);
-                    string mark = isSel ? "▶ " : "  ";
+                    string icon = body.canLandOnSurface ? "🪐" : (body.category == BodyCategory.Star || body.category == BodyCategory.InterstellarStar ? "⭐" : "🌀");
+                    string shortName = body.bodyName.Length > 24 ? body.bodyName.Substring(0, 22) + "…" : body.bodyName;
                     GUI.color = isSel ? Color.cyan : Color.white;
-                    if (GUILayout.Button($"{mark}{body.bodyName} ({SpaceConstants.FormatDistance(body.distanceFromEarthKm)})", buttonSecondaryStyle, GUILayout.Height(36)))
+                    if (GUILayout.Button($"{(isSel ? "▶ " : "")}{icon} {shortName}", buttonSecondaryStyle, GUILayout.Height(34)))
                     {
+                        isPresetMissionActive = false;
                         SetDestination(i);
+                        if (spaceCamera != null)
+                        {
+                            float focusZoom = body.distanceFromEarthKm < 1e6 ? 6.5f : (body.realDistanceAU < 45.0 ? 45f : 135f);
+                            spaceCamera.CenterOnPosition(body.transform.position, focusZoom);
+                        }
                     }
                     GUI.color = Color.white;
                 }
                 GUILayout.EndScrollView();
                 GUILayout.EndArea();
 
-                // Columna Derecha: Perfil de Ruta, Perspectiva Temporal y Despacho
-                float rightColW = panelW - leftColW - 90;
-                float rightColX = panelX + leftColW + 55;
-                GUILayout.BeginArea(new Rect(rightColX, colY, rightColW, colH));
+                // VISOR DERECHO TRANSPARENTE SOBRE EL MAPA 2D REAL + BARRA DE CONTROL INFERIOR
+                float rightColX = panelX + leftColW + 16f;
+                float rightColW = panelW - leftColW - 16f;
+                float bottomPanelH = (shipConfig.routeProfile == RouteProfile.CustomManualWaypoint) ? 280f : 230f;
+                float liveMapH = colH - bottomPanelH - 12f;
 
-                GUILayout.Label("<b>1. Perfil de Trayectoria Astrodinámica:</b>", headerStyle);
-                GUILayout.Space(4);
+                // Marco limpio del Visor Real del Mapa 2D (transparente al centro para ver los planetas 3D y órbitas elípticas!)
+                GUI.DrawTexture(new Rect(rightColX, colY, rightColW, 3f), texBarCyan);
+                GUI.DrawTexture(new Rect(rightColX, colY + liveMapH - 3f, rightColW, 3f), texBarCyan);
+                GUI.Box(new Rect(rightColX + 12f, colY + 10f, rightColW - 24f, 40f), "", telemetryCardStyle);
+                GUILayout.BeginArea(new Rect(rightColX + 22f, colY + 15f, rightColW - 44f, 30f));
                 GUILayout.BeginHorizontal();
-                if (GUILayout.Toggle(shipConfig.routeProfile == RouteProfile.DirectMaximumBurn, "⚡ Directa", buttonSecondaryStyle, GUILayout.Height(32)))
-                    shipConfig.routeProfile = RouteProfile.DirectMaximumBurn;
-                if (GUILayout.Toggle(shipConfig.routeProfile == RouteProfile.HohmannElliptic, "🔄 Hohmann", buttonSecondaryStyle, GUILayout.Height(32)))
-                    shipConfig.routeProfile = RouteProfile.HohmannElliptic;
-                if (GUILayout.Toggle(shipConfig.routeProfile == RouteProfile.SafeShieldedCorridor, "🛡️ Seguro", buttonSecondaryStyle, GUILayout.Height(32)))
-                    shipConfig.routeProfile = RouteProfile.SafeShieldedCorridor;
-                if (GUILayout.Toggle(shipConfig.routeProfile == RouteProfile.GravityAssistSlingshot, "🪐 Slingshot", buttonSecondaryStyle, GUILayout.Height(32)))
-                    shipConfig.routeProfile = RouteProfile.GravityAssistSlingshot;
-                if (GUILayout.Toggle(shipConfig.routeProfile == RouteProfile.CustomManualWaypoint, "✏️ Manual", buttonSecondaryStyle, GUILayout.Height(32)))
-                    shipConfig.routeProfile = RouteProfile.CustomManualWaypoint;
+                GUILayout.Label($"<b>🗺️ MAPA 2D EN VIVO — Destino:</b> <color=cyan>{targetBody?.bodyName}</color>", smallStyle, GUILayout.Width(420));
+                GUILayout.FlexibleSpace();
+                if (GUILayout.Button("🌍 Tierra–Luna", buttonSecondaryStyle, GUILayout.Width(130), GUILayout.Height(26)))
+                    if (spaceCamera != null && earthBody != null) spaceCamera.SetMode(CameraFollowMode.FocusEarth, earthBody.transform, 5.5f);
+                if (GUILayout.Button("☀️ Sist. Solar", buttonSecondaryStyle, GUILayout.Width(125), GUILayout.Height(26)))
+                    if (spaceCamera != null && sunBody != null) spaceCamera.SetMode(CameraFollowMode.FocusSun, sunBody.transform, 54f);
+                if (GUILayout.Button("🌌 Interestelar", buttonSecondaryStyle, GUILayout.Width(130), GUILayout.Height(26)))
+                    if (spaceCamera != null) spaceCamera.CenterOnPosition(new Vector3(135f, 0f, 0f), 145f);
+                GUILayout.EndHorizontal();
+                GUILayout.EndArea();
+
+                // Panel inferior de Perfil de Ruta, Datos y Lanzamiento
+                float botY = colY + liveMapH + 12f;
+                GUI.Box(new Rect(rightColX, botY, rightColW, bottomPanelH), "", panelBoxStyle);
+                GUILayout.BeginArea(new Rect(rightColX + 18f, botY + 12f, rightColW - 36f, bottomPanelH - 20f));
+
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("<b>Perfil de Ruta:</b>", smallStyle, GUILayout.Width(115), GUILayout.Height(30));
+                if (GUILayout.Toggle(shipConfig.routeProfile == RouteProfile.DirectMaximumBurn, "⚡ Directa", buttonSecondaryStyle, GUILayout.Height(30))) shipConfig.routeProfile = RouteProfile.DirectMaximumBurn;
+                if (GUILayout.Toggle(shipConfig.routeProfile == RouteProfile.HohmannElliptic, "🔄 Hohmann", buttonSecondaryStyle, GUILayout.Height(30))) shipConfig.routeProfile = RouteProfile.HohmannElliptic;
+                if (GUILayout.Toggle(shipConfig.routeProfile == RouteProfile.SafeShieldedCorridor, "🛡️ Seguro", buttonSecondaryStyle, GUILayout.Height(30))) shipConfig.routeProfile = RouteProfile.SafeShieldedCorridor;
+                if (GUILayout.Toggle(shipConfig.routeProfile == RouteProfile.GravityAssistSlingshot, "🪐 Slingshot", buttonSecondaryStyle, GUILayout.Height(30))) shipConfig.routeProfile = RouteProfile.GravityAssistSlingshot;
+                if (GUILayout.Toggle(shipConfig.routeProfile == RouteProfile.CustomManualWaypoint, "✏️ Bezier", buttonSecondaryStyle, GUILayout.Height(30))) shipConfig.routeProfile = RouteProfile.CustomManualWaypoint;
                 GUILayout.EndHorizontal();
 
                 if (shipConfig.routeProfile == RouteProfile.CustomManualWaypoint)
                 {
-                    GUILayout.Space(6);
-                    GUILayout.BeginVertical(presetCardStyle);
-                    GUILayout.Label("<b>Ajuste Fino de Trayectoria Bezier (Evitar Zonas de Peligro):</b>", smallStyle);
+                    GUILayout.Space(4);
                     GUILayout.BeginHorizontal();
-                    GUILayout.Label($"Curvatura Arco: <b>{shipConfig.manualArcHeight:F1} UA</b>", smallStyle, GUILayout.Width(150));
-                    shipConfig.manualArcHeight = GUILayout.HorizontalSlider(shipConfig.manualArcHeight, -25f, 25f);
+                    GUILayout.Label($"Curvatura: <b>{shipConfig.manualArcHeight:F1} UA</b>", smallStyle, GUILayout.Width(145));
+                    shipConfig.manualArcHeight = GUILayout.HorizontalSlider(shipConfig.manualArcHeight, -25f, 25f, GUILayout.Width(320));
+                    GUILayout.Space(18);
+                    GUILayout.Label($"Inflexión: <b>{shipConfig.manualInflectionT:F2}</b>", smallStyle, GUILayout.Width(105));
+                    shipConfig.manualInflectionT = GUILayout.HorizontalSlider(shipConfig.manualInflectionT, 0.05f, 0.95f, GUILayout.Width(240));
                     GUILayout.EndHorizontal();
-
-                    GUILayout.BeginHorizontal();
-                    GUILayout.Label($"Punto Inflexión: <b>{shipConfig.manualInflectionT:F2}</b>", smallStyle, GUILayout.Width(150));
-                    shipConfig.manualInflectionT = GUILayout.HorizontalSlider(shipConfig.manualInflectionT, 0.05f, 0.95f);
-                    GUILayout.EndHorizontal();
-
-                    GUILayout.BeginHorizontal();
-                    if (GUILayout.Button("🛡️ Evadir Sol (+16.0)", buttonSecondaryStyle, GUILayout.Height(24)))
-                    {
-                        shipConfig.manualArcHeight = 16.0f;
-                        shipConfig.manualInflectionT = 0.45f;
-                    }
-                    if (GUILayout.Button("🪐 Slingshot (-12.0)", buttonSecondaryStyle, GUILayout.Height(24)))
-                    {
-                        shipConfig.manualArcHeight = -12.0f;
-                        shipConfig.manualInflectionT = 0.35f;
-                    }
-                    if (GUILayout.Button("🛡️ Desvío (+8.0)", buttonSecondaryStyle, GUILayout.Height(24)))
-                    {
-                        shipConfig.manualArcHeight = 8.0f;
-                        shipConfig.manualInflectionT = 0.50f;
-                    }
-                    if (GUILayout.Button("⚡ Recta (0.0)", buttonSecondaryStyle, GUILayout.Height(24)))
-                    {
-                        shipConfig.manualArcHeight = 0.0f;
-                        shipConfig.manualInflectionT = 0.50f;
-                    }
-                    GUILayout.EndHorizontal();
-                    GUILayout.EndVertical();
                 }
 
-                GUILayout.Space(10);
-                GUILayout.Label("<b>2. Perspectiva Astrodinámica & Físicas del Vuelo:</b>", headerStyle);
-                GUILayout.Space(4);
-
+                GUILayout.Space(8);
                 if (targetBody != null)
                 {
                     FlightCalculation calc = PropulsionPhysics.CalculateTrip(selectedPropulsion, targetBody.distanceFromEarthKm, shipConfig.GetTotalDryMassKg(), shipConfig.fuelLoadingPercentage);
-                    double distKm = targetBody.distanceFromEarthKm;
-                    string physicalTimeDesc = GetPhysicalFlightTimeDescription(selectedPropulsion, distKm);
-                    double loadedFuelKg = calc.fuelMassKg * (shipConfig.fuelLoadingPercentage / 100.0);
-
-                    GUILayout.Box($"<b>Destino:</b> <color=cyan>{targetBody.bodyName}</color> | <b>Distancia:</b> {SpaceConstants.FormatDistance(distKm)}\n" +
-                                  $"<b>Nave Ensamblada:</b> {shipConfig.rocketType} • {shipConfig.fuelType}\n" +
-                                  $"• <b>Tiempo Real Físico Estimado:</b> <color=yellow>{physicalTimeDesc}</color>\n" +
-                                  $"• <b>Tiempo Medido en la Tierra:</b> {SpaceConstants.FormatTime(calc.travelTimeEarthSeconds)}\n" +
-                                  $"• <b>Tiempo Propio Tripulación (tau):</b> {SpaceConstants.FormatTime(calc.travelTimeShipSeconds)}\n" +
-                                  $"• <b>Velocidad Máxima:</b> {calc.maxVelocityKms:N0} km/s ({(calc.velocityFractionC >= 1.0 ? $"{calc.velocityFractionC:F1}c" : $"{(calc.velocityFractionC * 100f):F2}% c")})\n" +
-                                  $"• <b>Factor Lorentz gamma:</b> {calc.lorentzGamma:F4} | <b>Fuerzas G Sentidas:</b> {calc.feltGForce:F2} g\n" +
-                                  $"• <b>Combustible Requerido:</b> {calc.fuelMassKg:N0} kg | <b>Cargado:</b> {loadedFuelKg:N0} kg\n" +
-                                  $"<i>Tasa 1x = Tiempo Real físico exacto (ajustable con multiplicadores 0.1x a 1Gx en vuelo).</i>",
-                                  presetCardStyle, GUILayout.Height(180));
+                    GUILayout.Box(
+                        $"<b>{originBodyName} ➔ <color=cyan>{targetBody.bodyName}</color></b>  |  <b>Dist:</b> {SpaceConstants.FormatDistance(targetBody.distanceFromEarthKm)}  |  <b>Modo:</b> {(targetBody.canLandOnSurface ? "Aterrizaje en Superficie" : "Inserción Orbital")}\n" +
+                        $"<b>Tiempo Real (1x):</b> <color=yellow>{SpaceConstants.FormatTime(calc.travelTimeEarthSeconds)}</color>  |  <b>Tiempo Nave (τ):</b> {SpaceConstants.FormatTime(calc.travelTimeShipSeconds)}  |  <b>Vel:</b> {calc.maxVelocityKms:N0} km/s  |  <b>γ =</b> {calc.lorentzGamma:F4}",
+                        presetCardStyle, GUILayout.Height(64));
                 }
 
-                GUILayout.Space(12);
+                GUILayout.FlexibleSpace();
                 GUILayout.BeginHorizontal();
-                if (GUILayout.Button("🗺️ ABRIR MAPA TÁCTICO & TRAZAR RUTA (V)", buttonSecondaryStyle, GUILayout.Height(48)))
+                if (GUILayout.Button("🗺️ VER MAPA 2D PANTALLA COMPLETA (V)", buttonSecondaryStyle, GUILayout.Height(44)))
                 {
                     currentPerspective = ViewPerspective.TacticalMap2D;
                     currentUIState = SimulationUIState.InFlight;
                     ApplyPerspective();
                 }
-                GUILayout.Space(10);
-                GUI.color = new Color(0.2f, 1f, 0.6f);
-                if (GUILayout.Button("▶ DESPEGAR AHORA MISMO (CABINA 3D)", buttonPrimaryStyle, GUILayout.Height(48)))
+                GUILayout.Space(12);
+                GUI.color = new Color(0.22f, 1f, 0.62f);
+                if (GUILayout.Button("▶ INICIAR MISIÓN EN CABINA 3D", buttonPrimaryStyle, GUILayout.Height(44)))
                 {
                     currentPerspective = ViewPerspective.CockpitPOV3D;
                     StartCustomSimulation();
@@ -2380,28 +2831,40 @@ namespace Alcubierre
             }
         }
 
-        private void DrawPresetButton(int num, string title, string description, Color accentColor)
+        private void DrawCompactMissionCard(int presetNum, PropulsionMode mode, string destKeyword, string title, string subtitle, Color accentColor)
         {
-            GUILayout.BeginVertical(presetCardStyle, GUILayout.MinHeight(92));
+            int idx = FindDestinationIndex(destKeyword, 0);
+            double distKm = (celestialBodies != null && idx >= 0 && idx < celestialBodies.Count) ? celestialBodies[idx].distanceFromEarthKm : 384400.0;
+            FlightCalculation calc = PropulsionPhysics.CalculateTrip(mode, distKm);
+            string speedTag = calc.velocityFractionC >= 1.0 ? $"{calc.velocityFractionC:F0}c" : (calc.velocityFractionC >= 0.01 ? $"{(calc.velocityFractionC * 100.0):F0}% c" : $"{calc.maxVelocityKms:F0} km/s");
+
+            GUILayout.BeginVertical(presetCardStyle, GUILayout.Height(148));
             GUILayout.BeginHorizontal();
             GUI.color = accentColor;
-            GUILayout.Label($"<b>{title}</b>", presetTitleStyle, GUILayout.Width(505), GUILayout.Height(26));
+            GUILayout.Label($"<b>{title}</b>", presetTitleStyle, GUILayout.Height(24));
             GUI.color = Color.white;
-            GUILayout.FlexibleSpace();
-            if (GUILayout.Button("VER ℹ️", buttonSecondaryStyle, GUILayout.Width(72), GUILayout.Height(28)))
-            {
-                ApplyPresetConfiguration(num);
-            }
-            GUILayout.Space(6);
-            if (GUILayout.Button("EJECUTAR ▶", buttonPrimaryStyle, GUILayout.Width(115), GUILayout.Height(28)))
-            {
-                LoadPresetSimulation(num);
-            }
             GUILayout.EndHorizontal();
-            GUILayout.Space(2);
-            GUILayout.Label($"<size=11>{description}</size>", smallStyle, GUILayout.Height(24));
-            GUILayout.EndVertical();
+
+            GUILayout.Label($"<size=11><color=#B8CCDF>{subtitle}</color></size>", smallStyle, GUILayout.Height(22));
+            GUILayout.Label($"<b>Dist:</b> {SpaceConstants.FormatDistance(distKm)}  |  <b>Vel:</b> <color=cyan>{speedTag}</color>", smallStyle, GUILayout.Height(22));
+            GUILayout.Label($"<b>Tiempo Real (1x):</b> <color=#FFE066>{SpaceConstants.FormatTime(calc.travelTimeEarthSeconds)}</color>", smallStyle, GUILayout.Height(22));
+
+            GUILayout.Space(4);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Seleccionar", buttonSecondaryStyle, GUILayout.Height(28)))
+            {
+                ApplyPresetConfiguration(presetNum);
+            }
             GUILayout.Space(6);
+            GUI.color = accentColor;
+            if (GUILayout.Button("▶ LANZAR", buttonPrimaryStyle, GUILayout.Width(130), GUILayout.Height(28)))
+            {
+                LoadPresetSimulation(presetNum);
+            }
+            GUI.color = Color.white;
+            GUILayout.EndHorizontal();
+            GUILayout.EndVertical();
+            GUILayout.Space(8);
         }
 
         /// <summary>
@@ -2791,45 +3254,49 @@ namespace Alcubierre
                 : (isMoving
                     ? "🖱️ <i>Clic: Ir a punto | Arrastre/Q/E: Girar | WASD: Caminar | M: Sentarse</i>"
                     : (!isAutopilotEnabled
-                        ? "🕹️ <i>Manual: Q/E/Flechas = Virar | Shift/Ctrl = Empuje (0-180%) | P = Auto</i>"
+                        ? "🕹️ <i>Manual: Q/E/Flechas = Virar | Shift/Ctrl = Empuje (-100% Retro a +180%) | 0% = Inercia Vacío</i>"
                         : "🖱️ <i>Clic suelo/puerta: Ir | Arrastre: Mirar | P: Control Manual</i>"));
             GUILayout.Label(hintText, smallStyle);
             GUILayout.EndHorizontal();
 
-            // FILA 3 (solo en Piloto Manual): Mandos de timón directo, empuje (hasta 180%) y estado de riesgo
+            // FILA 3 (solo en Piloto Manual): Mandos de timón directo, retroempuje/inercia/sobreempuje (-100%..+180%) y estado físico
             if (!isAutopilotEnabled)
             {
                 GUILayout.Space(6);
                 GUILayout.BeginHorizontal();
-                GUILayout.Label("<b>🕹️ TIMÓN MANUAL:</b>", smallStyle, GUILayout.Width(135), GUILayout.Height(30));
+                GUILayout.Label("<b>🕹️ TIMÓN MANUAL:</b>", smallStyle, GUILayout.Width(130), GUILayout.Height(30));
 
-                if (GUILayout.Button("◀ Virar -5°", buttonSecondaryStyle, GUILayout.Width(105), GUILayout.Height(30))) ApplyManualSteer(-5f, 0f);
-                if (GUILayout.Button("▶ Virar +5°", buttonSecondaryStyle, GUILayout.Width(105), GUILayout.Height(30))) ApplyManualSteer(5f, 0f);
-                if (GUILayout.Button("▲ Subir +4°", buttonSecondaryStyle, GUILayout.Width(105), GUILayout.Height(30))) ApplyManualSteer(0f, 4f);
-                if (GUILayout.Button("▼ Bajar -4°", buttonSecondaryStyle, GUILayout.Width(105), GUILayout.Height(30))) ApplyManualSteer(0f, -4f);
-
-                GUILayout.Space(10);
-                if (GUILayout.Button("🔥 Empuje -15%", buttonSecondaryStyle, GUILayout.Width(120), GUILayout.Height(30)))
-                    manualThrottlePct = Mathf.Clamp(manualThrottlePct - 15f, 0f, 180f);
-
-                GUI.color = manualThrottlePct > 105f ? new Color(1f, 0.45f, 0.25f) : Color.cyan;
-                GUILayout.Label($"<b>Empuje: {manualThrottlePct:F0}%</b>", smallStyle, GUILayout.Width(112), GUILayout.Height(30));
-                GUI.color = Color.white;
-
-                if (GUILayout.Button("🔥 Empuje +15%", buttonSecondaryStyle, GUILayout.Width(120), GUILayout.Height(30)))
-                    manualThrottlePct = Mathf.Clamp(manualThrottlePct + 15f, 0f, 180f);
+                if (GUILayout.Button("◀ -5°", buttonSecondaryStyle, GUILayout.Width(72), GUILayout.Height(30))) ApplyManualSteer(-5f, 0f);
+                if (GUILayout.Button("▶ +5°", buttonSecondaryStyle, GUILayout.Width(72), GUILayout.Height(30))) ApplyManualSteer(5f, 0f);
+                if (GUILayout.Button("▲ +4°", buttonSecondaryStyle, GUILayout.Width(72), GUILayout.Height(30))) ApplyManualSteer(0f, 4f);
+                if (GUILayout.Button("▼ -4°", buttonSecondaryStyle, GUILayout.Width(72), GUILayout.Height(30))) ApplyManualSteer(0f, -4f);
 
                 GUILayout.Space(8);
-                if (GUILayout.Button("🤖 Corregir con Auto", buttonPrimaryStyle, GUILayout.Width(155), GUILayout.Height(30)))
+                if (GUILayout.Button("⏪ Retro -20%", buttonSecondaryStyle, GUILayout.Width(105), GUILayout.Height(30)))
+                    manualThrottlePct = Mathf.Clamp(manualThrottlePct - 20f, -100f, 180f);
+
+                if (GUILayout.Button("0% Inercia", buttonSecondaryStyle, GUILayout.Width(86), GUILayout.Height(30)))
+                    manualThrottlePct = 0f;
+
+                GUI.color = manualThrottlePct > 105f ? new Color(1f, 0.45f, 0.25f) : (manualThrottlePct < 0f ? new Color(0.95f, 0.78f, 0.25f) : Color.cyan);
+                GUILayout.Label($"<b>Empuje: {manualThrottlePct:+0;-0;0}%</b>", smallStyle, GUILayout.Width(108), GUILayout.Height(30));
+                GUI.color = Color.white;
+
+                if (GUILayout.Button("🔥 +20%", buttonSecondaryStyle, GUILayout.Width(82), GUILayout.Height(30)))
+                    manualThrottlePct = Mathf.Clamp(manualThrottlePct + 20f, -100f, 180f);
+
+                GUILayout.Space(6);
+                if (GUILayout.Button("🤖 Corregir Auto", buttonPrimaryStyle, GUILayout.Width(135), GUILayout.Height(30)))
                     isAutopilotEnabled = true;
 
                 GUILayout.FlexibleSpace();
                 bool isLandingSeq = (targetBody != null && targetBody.canLandOnSurface && selectedPropulsion == PropulsionMode.Chemical && flightProgress >= 0.86f);
                 bool highRisk = Mathf.Abs(courseDeviationDeg) > 14f || Mathf.Abs(pitchDeviationDeg) > 14f || manualThrottlePct > 105f || (isLandingSeq && descentVelocityMs > 25.0);
                 GUI.color = highRisk ? new Color(1f, 0.65f, 0.2f) : Color.white;
+                string coastInfo = isInertialCoast ? " [INERCIA]" : "";
                 string riskStr = isLandingSeq
-                    ? $"<b>Descenso: {landingAltitudeKm:N1} km | {descentVelocityMs:F1} m/s | Desvío: {courseDeviationDeg:+0;-0;0}°</b>"
-                    : $"<b>Desvío: {courseDeviationDeg:+0.0;-0.0;0.0}° / {pitchDeviationDeg:+0.0;-0.0;0.0}° | Deriva: {lateralDriftKm:N0} km</b>";
+                    ? $"<b>Desc: {landingAltitudeKm:N1} km | {descentVelocityMs:F1} m/s | g={currentLocalGravityMs2:F2}</b>"
+                    : $"<b>v={currentVelocityKms:N1} km/s{coastInfo} | g={currentLocalGravityMs2:F2} | Desvío: {courseDeviationDeg:+0;-0;0}°</b>";
                 GUILayout.Label(riskStr, smallStyle);
                 GUI.color = Color.white;
                 GUILayout.EndHorizontal();
@@ -2837,10 +3304,10 @@ namespace Alcubierre
 
             GUILayout.EndArea();
 
-            // Botón flotante SIEMPRE visible en exterior para asegurar retorno inmediato a la nave
-            if (isDisembarked && !survivalSystem.isMissionFailed)
+            // Botón flotante SIEMPRE visible en exterior (sólo si el banner de llegada no está ya mostrando su propio botón)
+            if (isDisembarked && !survivalSystem.isMissionFailed && !isMissionSuccessModalOpen)
             {
-                float boardY = isMissionSuccessModalOpen ? 272f : 154f;
+                float boardY = 154f;
                 float boardW = 540f;
                 float boardX = (1920f - boardW) * 0.5f;
                 GUI.Box(new Rect(boardX, boardY, boardW, 48f), "", panelBoxStyle);
@@ -2898,22 +3365,22 @@ namespace Alcubierre
             DrawVariableRow("Mezcla Reactor", $"{reactorMixturePct:F0} %", ref reactorMixturePct, -10f, 10f, 70f, 130f);
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label($"<b>Empuje / Acelerador:</b> <color={(manualThrottlePct > 105f ? "orange" : "cyan")}>{manualThrottlePct:F0}%</color>", smallStyle, GUILayout.Width(215), GUILayout.Height(26));
-            if (GUILayout.Button("− 15%", buttonSecondaryStyle, GUILayout.Width(65), GUILayout.Height(26)))
+            GUILayout.Label($"<b>Empuje (-100..+180):</b> <color={(manualThrottlePct > 105f ? "orange" : "cyan")}>{manualThrottlePct:+0;-0;0}%</color>", smallStyle, GUILayout.Width(215), GUILayout.Height(26));
+            if (GUILayout.Button("− 20%", buttonSecondaryStyle, GUILayout.Width(65), GUILayout.Height(26)))
             {
                 isAutopilotEnabled = false;
-                manualThrottlePct = Mathf.Clamp(manualThrottlePct - 15f, 0f, 180f);
+                manualThrottlePct = Mathf.Clamp(manualThrottlePct - 20f, -100f, 180f);
             }
-            float newThr = GUILayout.HorizontalSlider(manualThrottlePct, 0f, 180f, GUILayout.Width(175));
+            float newThr = GUILayout.HorizontalSlider(manualThrottlePct, -100f, 180f, GUILayout.Width(175));
             if (Mathf.Abs(newThr - manualThrottlePct) > 0.5f)
             {
                 isAutopilotEnabled = false;
                 manualThrottlePct = newThr;
             }
-            if (GUILayout.Button("+ 15%", buttonSecondaryStyle, GUILayout.Width(65), GUILayout.Height(26)))
+            if (GUILayout.Button("+ 20%", buttonSecondaryStyle, GUILayout.Width(65), GUILayout.Height(26)))
             {
                 isAutopilotEnabled = false;
-                manualThrottlePct = Mathf.Clamp(manualThrottlePct + 15f, 0f, 180f);
+                manualThrottlePct = Mathf.Clamp(manualThrottlePct + 20f, -100f, 180f);
             }
             GUILayout.EndHorizontal();
 
@@ -3052,8 +3519,38 @@ namespace Alcubierre
             // MODO MAPA TÁCTICO 2D: Etiquetas interactivas sobre planetas y zonas de peligro
             DrawInteractiveBodyLabels();
 
+            // Selector de 3 Escalas Espaciales (Sistema Local Tierra-Luna / Sistema Solar / Escala Interestelar)
+            GUI.Box(new Rect(420, 152, 1080, 38), "", panelBoxStyle);
+            GUILayout.BeginArea(new Rect(432, 156, 1056, 30));
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("<b>🔭 ESCALA DEL MAPA 2D:</b>", smallStyle, GUILayout.Width(175), GUILayout.Height(28));
+            if (GUILayout.Button("🌍 Sistema Local (Tierra–Luna)", buttonSecondaryStyle, GUILayout.Width(245), GUILayout.Height(28)))
+            {
+                if (spaceCamera != null && earthBody != null)
+                    spaceCamera.SetMode(CameraFollowMode.FocusEarth, earthBody.transform, 5.2f);
+            }
+            if (GUILayout.Button("☀️ Sistema Solar (Órbitas Elípticas)", buttonSecondaryStyle, GUILayout.Width(265), GUILayout.Height(28)))
+            {
+                if (spaceCamera != null && sunBody != null)
+                    spaceCamera.SetMode(CameraFollowMode.FocusSun, sunBody.transform, 56f);
+                else if (spaceCamera != null)
+                    spaceCamera.CenterOnPosition(new Vector3(-14f, 0f, 0f), 56f);
+            }
+            if (GUILayout.Button("🌌 Escala Interestelar & Galáctica", buttonSecondaryStyle, GUILayout.Width(255), GUILayout.Height(28)))
+            {
+                if (spaceCamera != null)
+                    spaceCamera.CenterOnPosition(new Vector3(135f, 0f, 0f), 148f);
+            }
+            if (GUILayout.Button("🚀 Nave", buttonPrimaryStyle, GUILayout.Width(90), GUILayout.Height(28)))
+            {
+                if (spaceCamera != null && spaceshipObj != null)
+                    spaceCamera.SetMode(CameraFollowMode.FollowShip, spaceshipObj.transform, 14f);
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.EndArea();
+
             // Badge central superior de Perfil de Ruta
-            GUI.Box(new Rect(420, 152, 1080, 36), "", telemetryCardStyle);
+            GUI.Box(new Rect(420, 194, 1080, 34), "", telemetryCardStyle);
             string profileDesc = shipConfig.routeProfile switch
             {
                 RouteProfile.CustomManualWaypoint => "<b>✏️ PERFIL ACTIVO: Waypoints Manuales Bezier (Control Interactivo de Esquiva)</b>",
@@ -3062,14 +3559,14 @@ namespace Alcubierre
                 RouteProfile.GravityAssistSlingshot => "<b>🪐 PERFIL ACTIVO: Asistencia Gravitatoria (Impulso Planetario)</b>",
                 _ => "<b>⚡ PERFIL ACTIVO: Ruta Directa (Trayectoria Rectilínea de Máximo Empuje)</b>"
             };
-            GUI.Label(new Rect(435, 158, 1050, 24), profileDesc, bodyStyle);
+            GUI.Label(new Rect(435, 199, 1050, 24), profileDesc, bodyStyle);
 
             // Panel de Control Interactivo de Navegación Manual Bezier
             if (shipConfig.routeProfile == RouteProfile.CustomManualWaypoint)
             {
-                Rect manualHudRect = new Rect(420, 194, 1080, 85);
+                Rect manualHudRect = new Rect(420, 232, 1080, 85);
                 GUI.Box(manualHudRect, "", panelBoxStyle);
-                GUILayout.BeginArea(new Rect(435, 198, 1050, 78));
+                GUILayout.BeginArea(new Rect(435, 236, 1050, 78));
                 GUILayout.BeginHorizontal();
                 GUILayout.Label("<b>📍 TRAZADO BEZIER (ESQUIVAR RADIACIÓN / POLVO ISM):</b>", headerStyle, GUILayout.Width(440));
                 if (GUILayout.Button("🛡️ Evadir Sol (+16.0)", buttonSecondaryStyle, GUILayout.Width(170), GUILayout.Height(24)))

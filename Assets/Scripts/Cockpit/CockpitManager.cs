@@ -112,6 +112,12 @@ namespace Alcubierre.Cockpit
                 }
             }
 
+            if (isHangarPreviewActive)
+            {
+                UpdateHangarPreviewCamera();
+                return;
+            }
+
             HandleMouselookAndWalk();
             UpdateCameraPosition();
         }
@@ -131,6 +137,63 @@ namespace Alcubierre.Cockpit
                 shake += Random.insideUnitSphere * (0.09f * Mathf.Max(0.5f, catastropheIntensity));
             }
             povCamera.transform.localPosition = baseCameraPosition + shake;
+        }
+
+        private bool isHangarPreviewActive = false;
+        private float hangarOrbitAngle = 28f;
+
+        public void SetHangarPreviewMode(bool active, PropulsionMode mode)
+        {
+            isHangarPreviewActive = active;
+            if (active)
+            {
+                gameObject.SetActive(true);
+                SetCockpitMode(mode);
+                ApplyShipExteriorState(true);
+                if (exteriorView != null) exteriorView.SetDisembarkedState(false);
+
+                RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+                RenderSettings.ambientLight = new Color(0.68f, 0.72f, 0.80f);
+                if (povCamera != null)
+                {
+                    povCamera.transform.SetParent(transform, false);
+                    povCamera.orthographic = false;
+                    povCamera.fieldOfView = 46f;
+                    povCamera.nearClipPlane = 0.05f;
+                    povCamera.farClipPlane = 1500f;
+                    povCamera.backgroundColor = new Color(0.015f, 0.022f, 0.042f);
+                    povCamera.clearFlags = CameraClearFlags.SolidColor;
+                }
+            }
+            else
+            {
+                ApplyShipExteriorState(explorationMode == ShipExplorationMode.DisembarkedExterior);
+            }
+        }
+
+        private void UpdateHangarPreviewCamera()
+        {
+            if (povCamera == null) return;
+            hangarOrbitAngle = (hangarOrbitAngle + 18f * Time.unscaledDeltaTime) % 360f;
+            float rad = hangarOrbitAngle * Mathf.Deg2Rad;
+
+            Vector3 focusTarget = activeMode switch
+            {
+                PropulsionMode.Chemical => new Vector3(0f, 5.2f, 0f),
+                PropulsionMode.Antimatter => new Vector3(0f, 0.55f, -3.2f),
+                _ => new Vector3(0f, 0.55f, -2.4f)
+            };
+            float radius = activeMode switch
+            {
+                PropulsionMode.Chemical => 21.5f,
+                PropulsionMode.Antimatter => 18.5f,
+                _ => 19.5f
+            };
+            float height = activeMode == PropulsionMode.Chemical ? 8.2f : 4.2f;
+
+            Vector3 camLocal = focusTarget + new Vector3(Mathf.Sin(rad) * radius, height - focusTarget.y, Mathf.Cos(rad) * radius);
+            povCamera.transform.localPosition = camLocal;
+            povCamera.transform.localRotation = Quaternion.LookRotation((focusTarget - camLocal).normalized, Vector3.up);
         }
 
         public void TriggerCatastropheShake(bool active, float intensity = 1.0f)
@@ -278,12 +341,12 @@ namespace Alcubierre.Cockpit
         public void BoardShip(bool keepWalking = false)
         {
             hasClickMoveTarget = false;
+            explorationMode = keepWalking ? ShipExplorationMode.FreeWalkInterior : ShipExplorationMode.SeatedPilot;
             ApplyShipExteriorState(false);
             if (exteriorView != null) exteriorView.SetDisembarkedState(false);
 
             if (keepWalking)
             {
-                explorationMode = ShipExplorationMode.FreeWalkInterior;
                 currentZone = ShipZone.Engineering;
                 targetBaseCameraPosition = new Vector3(0.35f, 0.28f, -7.85f);
                 baseCameraPosition = targetBaseCameraPosition;
@@ -292,7 +355,12 @@ namespace Alcubierre.Cockpit
             }
             else
             {
-                VisitZone(ShipZone.Bridge);
+                currentZone = ShipZone.Bridge;
+                targetBaseCameraPosition = SeatedEyePos;
+                baseCameraPosition = SeatedEyePos;
+                targetRestingPitch = 10.0f;
+                currentPitch = 10f;
+                currentYaw = 0f;
             }
         }
 
@@ -687,7 +755,7 @@ namespace Alcubierre.Cockpit
                 povCamera.orthographic = false;
                 povCamera.fieldOfView = 65.0f;
                 povCamera.nearClipPlane = 0.02f;
-                povCamera.farClipPlane = 1200f;
+                povCamera.farClipPlane = 2500f;
             }
         }
 
@@ -698,6 +766,8 @@ namespace Alcubierre.Cockpit
             {
                 povCamera.transform.SetParent(null);
                 povCamera.orthographic = true;
+                povCamera.backgroundColor = new Color(0.004f, 0.005f, 0.010f);
+                povCamera.clearFlags = CameraClearFlags.SolidColor;
                 povCamera.nearClipPlane = 0.1f;
                 povCamera.farClipPlane = 500f;
                 povCamera.transform.position = new Vector3(0f, 0f, -10f);
@@ -710,21 +780,26 @@ namespace Alcubierre.Cockpit
 
         public void UpdateActiveCockpitTelemetry(in ShipTelemetrySnapshot snapshot, bool isWarning, bool isCritical)
         {
-            // Modulación de FOV según la física observacional activa (sólo dentro de cabina)
-            if (snapshot.isFlying && explorationMode != ShipExplorationMode.DisembarkedExterior)
+            // Modulación física del FOV ("pop" / expansión de campo de visión) según velocidad real y relatividad
+            double speedAbs = System.Math.Abs(snapshot.currentVelocityKms);
+            bool hasMotion = snapshot.isFlying && speedAbs > 0.01;
+            if (hasMotion && explorationMode != ShipExplorationMode.DisembarkedExterior)
             {
                 if (activeMode == PropulsionMode.WarpDrive)
                 {
-                    targetFOV = Mathf.Lerp(65.0f, 78.0f, Mathf.Clamp01(snapshot.flightProgress * 1.8f));
+                    float wNorm = Mathf.Clamp01((float)snapshot.velocityFractionC / 10.0f);
+                    targetFOV = Mathf.Lerp(65.0f, 92.0f, wNorm);
                 }
                 else if (activeMode == PropulsionMode.Antimatter)
                 {
+                    // Relatividad Especial: a mayores fracciones de c (v/c), el campo visual aparente se expande (aberración relativista)
                     float beta = Mathf.Clamp01((float)snapshot.velocityFractionC);
-                    targetFOV = Mathf.Lerp(65.0f, 55.0f, beta);
+                    targetFOV = Mathf.Lerp(65.0f, 90.0f, Mathf.Clamp01(beta / 0.45f));
                 }
                 else
                 {
-                    targetFOV = 65.0f;
+                    float chemNorm = Mathf.Clamp01((float)(speedAbs / 25.0));
+                    targetFOV = Mathf.Lerp(65.0f, 75.0f, chemNorm);
                 }
             }
             else
@@ -734,7 +809,20 @@ namespace Alcubierre.Cockpit
 
             if (exteriorView != null)
             {
-                exteriorView.UpdateFlightTelemetry(snapshot.isFlying, snapshot.flightProgress, snapshot.velocityFractionC, snapshot.feltGForce, activeMode, snapshot.courseDeviationDeg, snapshot.pitchDeviationDeg);
+                exteriorView.UpdateFlightTelemetry(
+                    snapshot.isFlying,
+                    snapshot.flightProgress,
+                    snapshot.velocityFractionC,
+                    snapshot.feltGForce,
+                    activeMode,
+                    snapshot.courseDeviationDeg,
+                    snapshot.pitchDeviationDeg,
+                    snapshot.currentVelocityKms,
+                    snapshot.isISMDeflectorActive,
+                    snapshot.elapsedTimeEarthSec,
+                    snapshot.distanceCoveredKm,
+                    snapshot.distanceToSunAU
+                );
             }
 
             switch (activeMode)
