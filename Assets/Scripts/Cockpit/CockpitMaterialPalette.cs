@@ -49,14 +49,16 @@ namespace Alcubierre.Cockpit
 
         public static void InitializePalette()
         {
-            // Búsqueda de shaders de URP con fallback a Standard/Mobile
-            standardShader = Shader.Find("Universal Render Pipeline/Lit") ?? 
-                             Shader.Find("Standard") ?? 
-                             Shader.Find("Specular");
-
             unlitShader = Shader.Find("Universal Render Pipeline/Unlit") ?? 
                           Shader.Find("Unlit/Color") ?? 
-                          Shader.Find("Sprites/Default");
+                          Shader.Find("Sprites/Default") ??
+                          Shader.Find("Hidden/InternalErrorShader");
+
+            // Búsqueda de shaders de URP con fallback garantizado no-nulo
+            standardShader = Shader.Find("Universal Render Pipeline/Lit") ?? 
+                             Shader.Find("Standard") ?? 
+                             Shader.Find("Specular") ??
+                             unlitShader;
 
             // 1. Estructura Química: Aleación Aluminio-Litio (Plateado industrial mate nítido)
             MatAluminumLithium = CreatePBRMaterial(new Color(0.85f, 0.88f, 0.90f), 0.50f, 0.55f);

@@ -1,0 +1,2502 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulador Alcubierre — Demostración y Laboratorios Matemáticos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-void: #05070c;
+      --bg-surface: #0a0f18;
+      --bg-panel: rgba(12, 18, 29, 0.86);
+      --border-hair: rgba(214, 226, 245, 0.14);
+      --border-strong: rgba(214, 226, 245, 0.30);
+      --ink-primary: #f1f5fb;
+      --ink-secondary: #98a6bd;
+      --ink-dim: #64748b;
+      --gold: #e5a93c;
+      --gold-soft: #f5cd79;
+      --ice: #6cb4ff;
+      --sage: #4ade80;
+      --coral: #f87171;
+      --font-display: 'Space Grotesk', 'Bahnschrift', 'Segoe UI', sans-serif;
+      --font-mono: 'IBM Plex Mono', 'Cascadia Mono', 'Consolas', monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-void);
+      color: var(--ink-primary);
+      font-family: var(--font-display);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Subtle Observatory Starfield */
+    #bgCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    /* Fine architectural coordinate grid */
+    .grid-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background-image:
+        radial-gradient(ellipse at 75% 15%, rgba(108, 180, 255, 0.05), transparent 50%),
+        radial-gradient(ellipse at 18% 85%, rgba(229, 169, 60, 0.04), transparent 45%),
+        linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 64px 64px, 64px 64px;
+    }
+
+    /* Top Mission Telemetry Strip */
+    .topbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 44px;
+      padding: 0 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 10;
+      border-bottom: 1px solid var(--border-hair);
+      background: rgba(5, 7, 12, 0.85);
+      backdrop-filter: blur(8px);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.09em;
+      color: var(--ink-secondary);
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .status-led {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--gold);
+      box-shadow: 0 0 8px rgba(229, 169, 60, 0.65);
+    }
+
+    .section-tag {
+      padding: 3px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: 2px;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      color: var(--ink-primary);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .section-tag.math {
+      border-color: rgba(229, 169, 60, 0.45);
+      color: var(--gold-soft);
+      background: rgba(229, 169, 60, 0.07);
+    }
+
+    /* Deck & Slides */
+    .deck {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+    }
+
+    .slide {
+      position: absolute;
+      inset: 44px 0 50px 0;
+      padding: 18px 48px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(14px);
+      transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+                  visibility 0.45s;
+      overflow-y: auto;
+    }
+
+    .slide.active {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+    }
+
+    .slide-wrap {
+      max-width: 1280px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    /* Crisp Staggered Reveal */
+    .slide .rv {
+      opacity: 0;
+      transform: translateY(12px);
+      transition: opacity 0.45s ease, transform 0.45s ease;
+    }
+    .slide.active .rv { opacity: 1; transform: translateY(0); }
+    .slide.active .rv.d1 { transition-delay: 0.06s; }
+    .slide.active .rv.d2 { transition-delay: 0.12s; }
+    .slide.active .rv.d3 { transition-delay: 0.18s; }
+    .slide.active .rv.d4 { transition-delay: 0.24s; }
+
+    /* Editorial Typography */
+    .meta-label {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .meta-label::before {
+      content: "";
+      width: 18px;
+      height: 1px;
+      background: var(--gold);
+    }
+    .meta-label.ice { color: var(--ice); }
+    .meta-label.ice::before { background: var(--ice); }
+
+    h1 {
+      font-size: clamp(34px, 4.5vw, 58px);
+      font-weight: 700;
+      line-height: 1.04;
+      letter-spacing: -0.025em;
+      color: #ffffff;
+      margin-bottom: 16px;
+    }
+
+    h2 {
+      font-size: clamp(23px, 2.5vw, 34px);
+      font-weight: 600;
+      line-height: 1.12;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+      margin-bottom: 6px;
+    }
+
+    .lead {
+      font-size: clamp(14px, 1.25vw, 17px);
+      color: var(--ink-secondary);
+      line-height: 1.5;
+      max-width: 780px;
+    }
+
+    .rule-divider {
+      height: 1px;
+      width: 100%;
+      background: var(--border-hair);
+      margin: 14px 0;
+    }
+
+    /* Architectural Panels (No neon bubble cards) */
+    .panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hair);
+      border-radius: 3px;
+      padding: 16px 18px;
+      position: relative;
+    }
+
+    .panel::before, .panel::after {
+      content: "+";
+      position: absolute;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--ink-dim);
+      pointer-events: none;
+    }
+    .panel::before { top: 4px; left: 6px; }
+    .panel::after { bottom: 4px; right: 6px; }
+
+    .panel-title {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--ink-secondary);
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* Grids */
+    .cols-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+      margin-top: 14px;
+    }
+
+    .cols-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 14px;
+    }
+
+    .lab-layout {
+      display: grid;
+      grid-template-columns: 0.92fr 1.08fr;
+      gap: 18px;
+      margin-top: 12px;
+      align-items: stretch;
+    }
+
+    /* Interactive Tabs & Segmented Buttons */
+    .seg-group {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .seg-btn {
+      padding: 7px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.02);
+      color: var(--ink-secondary);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .seg-btn:hover {
+      color: #fff;
+      border-color: var(--ink-primary);
+    }
+    .seg-btn.active {
+      background: rgba(229, 169, 60, 0.14);
+      border-color: var(--gold);
+      color: var(--gold-soft);
+      font-weight: 600;
+    }
+    .seg-btn.ice.active {
+      background: rgba(108, 180, 255, 0.14);
+      border-color: var(--ice);
+      color: #b8dcff;
+    }
+
+    /* Visual Media Figures (Part I) */
+    .figure-frame {
+      background: #020307;
+      border: 1px solid var(--border-hair);
+      border-radius: 2px;
+      overflow: hidden;
+      position: relative;
+      cursor: zoom-in;
+    }
+    .figure-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.35s ease;
+    }
+    .figure-frame:hover img {
+      transform: scale(1.03);
+    }
+    .figure-caption {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 8px 12px;
+      background: linear-gradient(to top, rgba(3, 5, 10, 0.94), rgba(3, 5, 10, 0.55), transparent);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: #e2e8f0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .figure-caption span.tag {
+      color: var(--gold-soft);
+      font-weight: 600;
+    }
+
+    /* Equation Strip */
+    .eq-card {
+      background: rgba(6, 10, 18, 0.95);
+      border: 1px solid var(--border-hair);
+      border-left: 2px solid var(--gold);
+      padding: 10px 14px;
+      margin-bottom: 10px;
+    }
+    .eq-card.ice { border-left-color: var(--ice); }
+
+    .eq-math {
+      font-family: var(--font-mono);
+      font-size: clamp(13.5px, 1.25vw, 17px);
+      font-weight: 600;
+      color: #ffffff;
+      margin-bottom: 4px;
+    }
+
+    .eq-legend {
+      font-size: 12px;
+      color: var(--ink-secondary);
+      line-height: 1.45;
+    }
+    .eq-legend code {
+      font-family: var(--font-mono);
+      color: var(--gold-soft);
+      background: rgba(229, 169, 60, 0.09);
+      padding: 1px 4px;
+      border-radius: 2px;
+    }
+    .eq-card.ice .eq-legend code {
+      color: #9ed0ff;
+      background: rgba(108, 180, 255, 0.1);
+    }
+
+    /* Lab Controls & Readouts */
+    .control-group {
+      margin-bottom: 11px;
+    }
+    .control-header {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink-secondary);
+      margin-bottom: 4px;
+    }
+    .control-header strong {
+      color: var(--gold-soft);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      height: 4px;
+      appearance: none;
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 2px;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 2px;
+      background: var(--gold);
+      border: 1px solid #fff;
+      cursor: pointer;
+    }
+
+    .readout-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .readout-cell {
+      border: 1px solid var(--border-hair);
+      background: rgba(255, 255, 255, 0.02);
+      padding: 8px 10px;
+      border-radius: 2px;
+    }
+    .readout-lbl {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--ink-dim);
+    }
+    .readout-num {
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      margin-top: 2px;
+    }
+    .readout-num.gold { color: var(--gold-soft); }
+    .readout-num.ice { color: var(--ice); }
+    .readout-num.sage { color: var(--sage); }
+    .readout-num.coral { color: var(--coral); }
+
+    /* Interactive Canvas Frame */
+    .canvas-stage {
+      background: #03050a;
+      border: 1px solid var(--border-strong);
+      border-radius: 3px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .canvas-stage canvas {
+      width: 100%;
+      height: 335px;
+      display: block;
+      border-radius: 2px;
+    }
+    .stage-footer {
+      margin-top: 8px;
+      padding-top: 7px;
+      border-top: 1px solid var(--border-hair);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-secondary);
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    /* Buttons */
+    .action-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 22px;
+      border: 1px solid var(--gold);
+      background: rgba(229, 169, 60, 0.12);
+      color: #fff;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      border-radius: 2px;
+      cursor: pointer;
+      transition: background 0.2s ease, transform 0.2s ease;
+    }
+    .action-btn:hover {
+      background: rgba(229, 169, 60, 0.24);
+      transform: translateY(-1px);
+    }
+
+    .verify-toggle {
+      margin-top: 10px;
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid var(--border-strong);
+      background: transparent;
+      color: var(--ink-secondary);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      border-radius: 2px;
+    }
+    .verify-toggle.ok {
+      border-color: var(--sage);
+      background: rgba(74, 222, 128, 0.12);
+      color: #bbf7d0;
+      font-weight: 600;
+    }
+
+    /* Bottom Telemetry Bar */
+    .bottombar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 50px;
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 15;
+      background: rgba(5, 7, 12, 0.92);
+      border-top: 1px solid var(--border-hair);
+      backdrop-filter: blur(8px);
+    }
+    .progress-line {
+      position: absolute;
+      top: -1px;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: var(--gold);
+      transition: width 0.35s ease;
+    }
+
+    .nav-btn {
+      padding: 6px 13px;
+      border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--ink-primary);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      border-radius: 2px;
+      cursor: pointer;
+    }
+    .nav-btn:hover:not(:disabled) { border-color: var(--gold); color: var(--gold-soft); }
+    .nav-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+    .counter {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--gold-soft);
+      min-width: 66px;
+      text-align: center;
+    }
+
+    /* Modals (Index + Image Zoom Lightbox) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: rgba(3, 5, 10, 0.92);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 28px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .index-box {
+      max-width: 960px;
+      width: 100%;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      padding: 22px;
+      border-radius: 3px;
+    }
+    .index-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .index-item {
+      padding: 10px 12px;
+      border: 1px solid var(--border-hair);
+      background: rgba(255, 255, 255, 0.02);
+      text-align: left;
+      cursor: pointer;
+      border-radius: 2px;
+    }
+    .index-item:hover, .index-item.current {
+      border-color: var(--gold);
+      background: rgba(229, 169, 60, 0.08);
+    }
+    .index-item .n { font-family: var(--font-mono); font-size: 10px; color: var(--gold); }
+    .index-item .t { font-size: 13px; color: #fff; margin-top: 3px; font-weight: 500; }
+
+    .lightbox-content {
+      max-width: 92vw;
+      max-height: 88vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .lightbox-content img {
+      max-width: 100%;
+      max-height: 78vh;
+      border: 1px solid var(--border-strong);
+    }
+
+    @media (max-width: 940px) {
+      .slide { padding: 14px 18px; }
+      .cols-2, .cols-3, .lab-layout, .index-grid { grid-template-columns: 1fr; }
+      .canvas-stage canvas { height: 260px; }
+    }
+  </style>
+</head>
+<body>
+
+  <canvas id="bgCanvas"></canvas>
+  <div class="grid-backdrop"></div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <span class="status-led"></span>
+      <span>PROYECTO ALCUBIERRE // SIMULADOR DE PROPULSIÓN ESPACIAL</span>
+    </div>
+    <div id="sectionTag" class="section-tag">FASE 00 · INICIO</div>
+  </header>
+
+  <main class="deck" id="deck">
+
+    <!-- ==================== SLIDE 1: PORTADA ==================== -->
+    <section class="slide active" data-tag="FASE 00 · PORTADA" data-part="1" data-title="Portada del Proyecto">
+      <div class="slide-wrap">
+        <div class="lab-layout" style="align-items:center;">
+          <div>
+            <div class="meta-label rv d1">INFORME DE INGENIERÍA Y ASTROFÍSICA COMPUTACIONAL</div>
+            <h1 class="rv d2">Simulador de Propulsión<br>Espacial y Métrica<br>de Alcubierre</h1>
+            <p class="lead rv d3">
+              De la validación visual de modelos 3D en Unity a laboratorios matemáticos interactivos
+              sobre astrodinámica clásica, relatividad especial y curvatura espacio-temporal.
+            </p>
+            <div class="rule-divider rv d3"></div>
+            <div style="display:flex; gap:24px; flex-wrap:wrap; font-family:var(--font-mono); font-size:12px; color:var(--ink-secondary);" class="rv d4">
+              <div><span style="color:var(--gold);">PARTE I</span> · Modelado 3D y Prueba en Vivo</div>
+              <div><span style="color:var(--ice);">PARTE II</span> · Laboratorios de Ecuaciones</div>
+            </div>
+            <div style="margin-top:24px;" class="rv d4">
+              <button class="action-btn" onclick="goToSlide(1)">Iniciar Presentación →</button>
+            </div>
+          </div>
+
+          <div class="canvas-stage rv d3" style="border-color:var(--border-hair);">
+            <canvas id="heroOrbitCanvas" width="520" height="360"></canvas>
+            <div class="stage-footer">
+              <span>FIG. 00 // ESQUEMA DE PROPULSIÓN COMPARADA</span>
+              <span style="color:var(--gold-soft);">QUÍMICO · ANTIMATERIA · WARP</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 2: ESTRUCTURA ==================== -->
+    <section class="slide" data-tag="FASE 00 · AGENDA" data-part="1" data-title="Plan de Demostración">
+      <div class="slide-wrap">
+        <div class="meta-label rv d1">ARQUITECTURA DE LA EXPOSICIÓN</div>
+        <h2 class="rv d2">Dos Fases: Evidencia Visual y Laboratorio Matemático</h2>
+
+        <div class="cols-2" style="margin-top:20px;">
+          <div class="panel rv d3">
+            <div class="panel-title"><span>PARTE I // DIAPOSITIVAS 03 – 06</span><span style="color:var(--gold);">SIMULADOR EN ACCIÓN</span></div>
+            <h3 style="font-size:22px; margin-bottom:10px; color:#fff;">Modelado 3D, Unity y Prueba Operativa</h3>
+            <div class="figure-frame" style="height:190px; margin-bottom:12px;" onclick="openLightbox('assets/alcubierre_eva.png','Vista exterior EVA de la nave Alcubierre frente a Marte y el Sol')">
+              <img src="assets/alcubierre_eva.png" alt="Nave Alcubierre EVA">
+              <div class="figure-caption"><span class="tag">MODELO 3D REAL</span><span>Nave Alcubierre · Anillos Casimir</span></div>
+            </div>
+            <p style="font-size:13.5px; color:var(--ink-secondary); line-height:1.5;">
+              Visor 3D de naves, arquitectura Unity (escena, menús, movilidad 0% RigidBody) y verificación en directo de las 3 misiones clave.
+            </p>
+          </div>
+
+          <div class="panel rv d4">
+            <div class="panel-title"><span>PARTE II // DIAPOSITIVAS 07 – 12</span><span style="color:var(--ice);">5 SIMULACIONES INTEGRADAS</span></div>
+            <h3 style="font-size:22px; margin-bottom:10px; color:#fff;">Laboratorios Matemáticos Interactivos</h3>
+            <div class="figure-frame" style="height:190px; margin-bottom:12px;" onclick="openLightbox('assets/sagittarius_a.jpg','Inserción orbital en Sagitario A* con lente gravitacional y disco de acreción')">
+              <img src="assets/sagittarius_a.jpg" alt="Sagitario A* en el simulador">
+              <div class="figure-caption"><span class="tag">MODELADO ASTROFÍSICO</span><span>Sagitario A* · Lente Gravitacional</span></div>
+            </div>
+            <p style="font-size:13.5px; color:var(--ink-secondary); line-height:1.5;">
+              5 laboratorios manipulables en tiempo real para modificar parámetros (excentricidad, Δv, β, factor Warp W, parámetro de impacto b) y ver su efecto exacto.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 3: PARTE I - VISOR 3D DE MODELADO + CAPTURAS ==================== -->
+    <section class="slide" data-tag="PARTE I · MODELADO 3D" data-part="1" data-title="Visor 3D de Modelos de Naves">
+      <div class="slide-wrap">
+        <div class="meta-label rv d1">PARTE I // ARQUITECTURA Y MODELADO DE NAVES</div>
+        <h2 class="rv d2">Modelos 3D del Simulador: Geometría por Tipo de Propulsión</h2>
+
+        <div class="lab-layout">
+          <!-- Interactive 3D Ship Blueprint Viewer -->
+          <div class="canvas-stage rv d3">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px; flex-wrap:wrap;">
+              <div class="seg-group" style="margin-bottom:0;" id="shipModelBtns">
+                <button class="seg-btn active" onclick="selectShipModel('chemical', this)">01. Químico</button>
+                <button class="seg-btn" onclick="selectShipModel('antimatter', this)">02. Antimateria</button>
+                <button class="seg-btn" onclick="selectShipModel('alcubierre', this)">03. Alcubierre</button>
+              </div>
+              <span style="font-family:var(--font-mono); font-size:10.5px; color:var(--ink-dim);">ARRASTRA PARA ROTAR 3D</span>
+            </div>
+            <canvas id="ship3dCanvas" width="560" height="305" style="cursor:grab;"></canvas>
+            <div class="stage-footer">
+              <span id="shipModelName" style="color:var(--gold-soft);">HYDROLOX LOX/LH2 · COHETE MULTIFASE</span>
+              <span id="shipModelSpec">v_e = 4,43 km/s · Aterrizaje Directo</span>
+            </div>
+          </div>
+
+          <!-- Real Simulator Model Captures -->
+          <div style="display:flex; flex-direction:column; gap:12px;" class="rv d4">
+            <div class="figure-frame" style="height:192px;" onclick="openLightbox('assets/jupiter_orbit.jpg','Nave de Antimateria Beam-Core en órbita científica estable sobre Júpiter')">
+              <img src="assets/jupiter_orbit.jpg" alt="Nave Antimateria en Júpiter">
+              <div class="figure-caption">
+                <span class="tag">ANTIMATERIA · ÓRBITA JÚPITER</span>
+                <span>Radiadores + Tanques Criogénicos + Anillo Magnético</span>
+              </div>
+            </div>
+
+            <div class="cols-2" style="margin-top:0; gap:12px;">
+              <div class="figure-frame" style="height:165px;" onclick="openLightbox('assets/earth_sun.png','Despegue químico con iluminación solar real y Tierra oscura/iluminada')">
+                <img src="assets/earth_sun.png" alt="Cohete Químico Tierra y Sol">
+                <div class="figure-caption"><span class="tag">QUÍMICO</span><span>Salida Tierra</span></div>
+              </div>
+              <div class="figure-frame" style="height:165px;" onclick="openLightbox('assets/alcubierre_eva.png','Nave Alcubierre vista desde paseo EVA con doble anillo de Casimir')">
+                <img src="assets/alcubierre_eva.png" alt="Alcubierre EVA">
+                <div class="figure-caption"><span class="tag">ALCUBIERRE</span><span>Doble Anillo</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 4: PARTE I - CABINA, MAPA 2D Y ASTROFÍSICA VISUAL ==================== -->
+    <section class="slide" data-tag="PARTE I · SISTEMAS VISUALES" data-part="1" data-title="Cabina 3D, Mapa Táctico y Destinos">
+      <div class="slide-wrap">
+        <div class="meta-label rv d1">PARTE I // EVIDENCIA DE FUNCIONAMIENTO INTEGRAL</div>
+        <h2 class="rv d2">Cabina Diegética, Mapa 2D Negro y Destinos Reales</h2>
+        <p class="lead rv d2" style="font-size:14px;">Haz clic en cualquier captura para inspeccionar en detalle la telemetría y los shaders procedurales.</p>
+
+        <div class="cols-2" style="margin-top:14px; gap:14px;">
+          <div class="figure-frame rv d3" style="height:205px;" onclick="openLightbox('assets/cockpit.jpg','Cabina 3D interior: consola de vuelo, sonar táctico 2D y panel de soporte vital')">
+            <img src="assets/cockpit.jpg" alt="Cabina interior">
+            <div class="figure-caption"><span class="tag">01 · CABINA 3D</span><span>Telemetría real, Δτ y Supervivencia pO₂</span></div>
+          </div>
+
+          <div class="figure-frame rv d3" style="height:205px;" onclick="openLightbox('assets/map2d.png','Mapa astrodinámico 2D con fondo espacial oscuro y trayectoria Tierra → Luna')">
+            <img src="assets/map2d.png" alt="Mapa 2D espacial">
+            <div class="figure-caption"><span class="tag">02 · MAPA ASTRODINÁMICO 2D</span><span>Espacio negro + cuerpos visibles + ruta</span></div>
+          </div>
+
+          <div class="figure-frame rv d4" style="height:205px;" onclick="openLightbox('assets/saturno_orbit.jpg','Inserción orbital en gigante gaseoso Saturno con partículas de anillo')">
+            <img src="assets/saturno_orbit.jpg" alt="Órbita Saturno">
+            <div class="figure-caption"><span class="tag">03 · GIGANTE GASEOSO</span><span>Órbita estable en Saturno (sin aterrizaje sólido)</span></div>
+          </div>
+
+          <div class="figure-frame rv d4" style="height:205px;" onclick="openLightbox('assets/sagittarius_a.jpg','Agujero negro supermasivo Sagitario A* con disco de acreción')">
+            <img src="assets/sagittarius_a.jpg" alt="Sagitario A*">
+            <div class="figure-caption"><span class="tag">04 · CENTRO GALÁCTICO</span><span>Sagitario A* · Horizonte, anillo y acreción</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 5: ARQUITECTURA UNITY, MENÚS Y MOVILIDAD 3D ==================== -->
+    <section class="slide" data-tag="PARTE I · UNITY Y MOVILIDAD" data-part="1" data-title="Arquitectura Unity, Menús y Movilidad 3D">
+      <div class="slide-wrap">
+        <div class="meta-label rv d1">PARTE I // INGENIERÍA EN UNITY 6 Y CONTROL 3D</div>
+        <h2 class="rv d2">Escena, Menús, Movilidad Fluida y 0% RigidBody</h2>
+
+        <div class="cols-3" style="margin-top:16px;">
+          <div class="panel rv d3">
+            <div class="panel-title"><span>01 · ARQUITECTURA UNITY</span><span style="color:var(--gold);">SAMPLE SCENE</span></div>
+            <div style="font-family:var(--font-mono); font-size:11.5px; color:var(--ink-secondary); line-height:1.65;">
+              <b style="color:#fff;">Escena única modular:</b> <code>SampleScene.unity</code><br>
+              <b style="color:#fff;">Núcleo físico:</b> <code>PropulsionPhysics.cs</code> · <code>CelestialBody.cs</code><br>
+              <b style="color:#fff;">Cabinas y EVA:</b> <code>CockpitManager.cs</code> · <code>SpaceCamera.cs</code><br>
+              <b style="color:#fff;">Shaders propios:</b> <code>ProceduralPlanet</code> · <code>BlackHoleAccretion</code>
+            </div>
+          </div>
+
+          <div class="panel rv d3">
+            <div class="panel-title"><span>02 · MENÚS Y MECÁNICAS</span><span style="color:var(--ice);">INTERACTIVO</span></div>
+            <div style="font-family:var(--font-mono); font-size:11.5px; color:var(--ink-secondary); line-height:1.65;">
+              <b style="color:var(--gold-soft);">1.</b> Panel de Misiones Seguras / Hangar 3D<br>
+              <b style="color:var(--gold-soft);">2.</b> Planificador de Ruta + Perfil de Trayectoria<br>
+              <b style="color:var(--gold-soft);">3.</b> Pre-Flight Checklist interactivo<br>
+              <b style="color:var(--gold-soft);">4.</b> Consola en vuelo: Escudo ISM, Casimir, O₂, Escala temporal (0,1x a 1Gx)
+            </div>
+          </div>
+
+          <div class="panel rv d4">
+            <div class="panel-title"><span>03 · MOVILIDAD 3D</span><span style="color:var(--sage);">0% RIGIDBODY</span></div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; font-family:var(--font-mono); font-size:11px;">
+              <div class="readout-cell"><span style="color:var(--gold-soft);">WASD / Clic</span><br><span style="color:var(--ink-secondary);">Caminar interior/EVA</span></div>
+              <div class="readout-cell"><span style="color:var(--gold-soft);">Ratón / Q-E</span><br><span style="color:var(--ink-secondary);">Rotación libre 3D</span></div>
+              <div class="readout-cell"><span style="color:var(--ice);">Tecla F</span><br><span style="color:var(--ink-secondary);">Salir EVA / Subir</span></div>
+              <div class="readout-cell"><span style="color:var(--ice);">Tecla V</span><br><span style="color:var(--ink-secondary);">Cabina 3D ↔ Mapa 2D</span></div>
+              <div class="readout-cell"><span style="color:var(--sage);">Teclas P / I</span><br><span style="color:var(--ink-secondary);">Piloto Auto / Consola</span></div>
+              <div class="readout-cell"><span style="color:var(--sage);">Espacio / R</span><br><span style="color:var(--ink-secondary);">Pausa / Reinicio</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel rv d4" style="margin-top:14px; border-left:3px solid var(--sage); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+          <div style="font-family:var(--font-mono); font-size:12px; color:#fff;">
+            <span style="color:var(--sage); font-weight:700;">VERIFICACIÓN DE RÚBRICA:</span> 0 dependencias de <code>RigidBody</code> · Soporte dual <b>Teclado/Ratón + Mando Xbox/PlayStation</b> (<code>LT/L2</code> activa puntero virtual).
+          </div>
+          <div style="font-family:var(--font-mono); font-size:11px; color:var(--ink-secondary);">
+            100% cinemática vectorial y ecuaciones físicas analíticas propias
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 6: PARTE I - PRUEBA EN VIVO ==================== -->
+    <section class="slide" data-tag="PARTE I · PRUEBA EN VIVO" data-part="1" data-title="Protocolo de Prueba en Directo">
+      <div class="slide-wrap">
+        <div class="meta-label rv d1">PARTE I // DEMOSTRACIÓN EN EJECUTABLE UNITY</div>
+        <h2 class="rv d2">Verificación en Vivo: 3 Misiones de Validación</h2>
+
+        <div class="cols-3" style="margin-top:16px;">
+          <div class="panel rv d3">
+            <div class="panel-title"><span>TEST 01 · QUÍMICO</span><span style="color:var(--gold);">TIERRA → LUNA</span></div>
+            <div class="figure-frame" style="height:150px; margin-bottom:10px;" onclick="openLightbox('assets/earth_sun.png','Prueba 1: Despegue y fase solar en tránsito Tierra-Luna')">
+              <img src="assets/earth_sun.png" alt="Prueba Química">
+              <div class="figure-caption"><span class="tag">17 km/s</span><span>Aterrizaje lunar</span></div>
+            </div>
+            <div style="font-family:var(--font-mono); font-size:11.5px; color:var(--ink-secondary); line-height:1.55;">
+              ✓ Salida continua desde superficie<br>
+              ✓ Aterrizaje en cuerpo rocoso<br>
+              ✓ Iluminación solar 3D Tierra-Luna
+            </div>
+            <button class="verify-toggle" onclick="toggleVerify(this, 1)">[ ] Validar Prueba 01</button>
+          </div>
+
+          <div class="panel rv d3">
+            <div class="panel-title"><span>TEST 02 · ANTIMATERIA</span><span style="color:var(--ice);">TIERRA → JÚPITER</span></div>
+            <div class="figure-frame" style="height:150px; margin-bottom:10px;" onclick="openLightbox('assets/jupiter_orbit.jpg','Prueba 2: Inserción orbital en Júpiter al 20% c')">
+              <img src="assets/jupiter_orbit.jpg" alt="Prueba Antimateria">
+              <div class="figure-caption"><span class="tag">20% c · γ=1,021</span><span>Órbita gaseosa</span></div>
+            </div>
+            <div style="font-family:var(--font-mono); font-size:11.5px; color:var(--ink-secondary); line-height:1.55;">
+              ✓ Escala real frente a coloso gaseoso<br>
+              ✓ Inserción orbital (no atraviesa gas)<br>
+              ✓ Dilatación temporal en telemetría
+            </div>
+            <button class="verify-toggle" onclick="toggleVerify(this, 2)">[ ] Validar Prueba 02</button>
+          </div>
+
+          <div class="panel rv d4">
+            <div class="panel-title"><span>TEST 03 · ALCUBIERRE</span><span style="color:var(--sage);">TIERRA → SGR A*</span></div>
+            <div class="figure-frame" style="height:150px; margin-bottom:10px;" onclick="openLightbox('assets/sagittarius_a.jpg','Prueba 3: Viaje superlumínico a Sagitario A* con blindaje seguro')">
+              <img src="assets/sagittarius_a.jpg" alt="Prueba Alcubierre">
+              <div class="figure-caption"><span class="tag">1000 c · Blindaje OK</span><span>Agujero Negro</span></div>
+            </div>
+            <div style="font-family:var(--font-mono); font-size:11.5px; color:var(--ink-secondary); line-height:1.55;">
+              ✓ Cero fallos por radiación en ruta fija<br>
+              ✓ Órbita segura en centro galáctico<br>
+              ✓ Disco de acreción + lente fotónica
+            </div>
+            <button class="verify-toggle" onclick="toggleVerify(this, 3)">[ ] Validar Prueba 03</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 7: TRANSICIÓN A PARTE II ==================== -->
+    <section class="slide" data-tag="PARTE II · 5 SIMULACIONES" data-part="2" data-title="Inicio Parte II: 5 Simulaciones Integradas">
+      <div class="slide-wrap" style="text-align:center; padding: 14px 0;">
+        <div class="meta-label ice rv d1" style="justify-content:center;">PARTE II // 5 SIMULACIONES FÍSICAS INTEGRADAS EN UNITY (SIN RIGIDBODY)</div>
+        <h1 class="rv d2" style="margin:10px auto 14px auto;">Laboratorios Interactivos:<br>La Física que Mueve la Nave</h1>
+        <p class="lead rv d3" style="margin:0 auto 20px auto;">
+          Cada simulación integrada en Unity responde a ecuaciones reales auditadas. En las siguientes 5 diapositivas
+          puedes manipular cada parámetro en vivo y observar su ciclo físico exacto.
+        </p>
+        <div style="display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:10px; text-align:left;" class="rv d4">
+          <div class="panel" style="padding:12px;"><div class="panel-title"><span>SIM 01</span><span style="color:var(--gold);">KEPLER</span></div><div style="font-size:12px; color:var(--ink-secondary);">Órbitas elípticas, gravedad y atmósfera<br><code style="color:var(--gold-soft); font-size:10px;">CelestialBody.cs</code></div></div>
+          <div class="panel" style="padding:12px;"><div class="panel-title"><span>SIM 02</span><span style="color:var(--gold);">COHETE</span></div><div style="font-size:12px; color:var(--ink-secondary);">Químico (Tsiolkovsky) vs Antimateria<br><code style="color:var(--gold-soft); font-size:10px;">PropulsionPhysics.cs</code></div></div>
+          <div class="panel" style="padding:12px;"><div class="panel-title"><span>SIM 03</span><span style="color:var(--ice);">LORENTZ</span></div><div style="font-size:12px; color:var(--ink-secondary);">Dilatación temporal, aberración y Doppler<br><code style="color:var(--ice); font-size:10px;">CockpitExteriorView.cs</code></div></div>
+          <div class="panel" style="padding:12px;"><div class="panel-title"><span>SIM 04</span><span style="color:var(--sage);">WARP</span></div><div style="font-size:12px; color:var(--ink-secondary);">Métrica Alcubierre, Casimir y gusano<br><code style="color:var(--sage); font-size:10px;">WarpCockpit.cs</code></div></div>
+          <div class="panel" style="padding:12px;"><div class="panel-title"><span>SIM 05</span><span style="color:var(--gold);">SGR A*</span></div><div style="font-size:12px; color:var(--ink-secondary);">Schwarzschild, lente, escudo B y pO₂<br><code style="color:var(--gold-soft); font-size:10px;">BlackHoleAccretion</code></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 7: LAB 01 - KEPLER, GRAVEDAD Y ATMÓSFERA ==================== -->
+    <section class="slide" data-tag="PARTE II · LAB 01 KEPLER" data-part="2" data-title="Lab 01: Gravedad, Atmósfera y Kepler">
+      <div class="slide-wrap">
+        <div class="meta-label rv d1">LAB 01 // ASTRODINÁMICA CLÁSICA</div>
+        <h2 class="rv d2">Leyes de Kepler, Gravedad y Densidad Atmosférica</h2>
+
+        <div class="lab-layout">
+          <div class="rv d3">
+            <div class="eq-card">
+              <div class="eq-math">r(θ) = a(1 - e²) / (1 + e·cos θ) &nbsp;|&nbsp; v = √[μ(2/r - 1/a)]</div>
+              <div class="eq-legend"><code>a</code> semieje mayor · <code>e</code> excentricidad · <code>μ=GM</code> parámetro gravitacional · <code>r</code> radio orbital.</div>
+            </div>
+            <div class="eq-card ice">
+              <div class="eq-math">g(h) = GM/(R+h)² &nbsp;|&nbsp; ρ(h) = ρ₀·e^(-h/H)</div>
+              <div class="eq-legend"><code>h</code> altitud · <code>H=8,5 km</code> altura de escala terrestre · define el frenado aerodinámico <code>a_drag</code>.</div>
+            </div>
+
+            <div class="panel">
+              <div class="control-group">
+                <div class="control-header"><span>Excentricidad Orbital (e)</span><strong id="k_eVal">0.55</strong></div>
+                <input type="range" id="k_eSlider" min="0" max="0.78" step="0.01" value="0.55">
+              </div>
+              <div class="control-group">
+                <div class="control-header"><span>Semieje Mayor (a en UA)</span><strong id="k_aVal">1.52 UA</strong></div>
+                <input type="range" id="k_aSlider" min="0.4" max="5.2" step="0.05" value="1.52">
+              </div>
+              <div class="control-group" style="margin-bottom:4px;">
+                <div class="control-header"><span>Altitud de Despegue/Entrada (h)</span><strong id="k_hVal">12 km</strong></div>
+                <input type="range" id="k_hSlider" min="0" max="100" step="1" value="12">
+              </div>
+
+              <div class="readout-grid">
+                <div class="readout-cell"><div class="readout-lbl">Periodo Orbital T = a^1.5</div><div class="readout-num gold" id="k_tOut">1.87 años</div></div>
+                <div class="readout-cell"><div class="readout-lbl">Vel. Instantánea v(θ)</div><div class="readout-num ice" id="k_vOut">24.1 km/s</div></div>
+                <div class="readout-cell"><div class="readout-lbl">Gravedad g(h)</div><div class="readout-num" id="k_gOut">9.77 m/s²</div></div>
+                <div class="readout-cell"><div class="readout-lbl">Densidad Aire ρ(h)</div><div class="readout-num sage" id="k_rhoOut">0.299 kg/m³</div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="canvas-stage rv d4">
+            <canvas id="keplerLabCanvas" width="580" height="350"></canvas>
+            <div class="stage-footer">
+              <span>2ª LEY DE KEPLER: SECTORES DE ÁREAS IGUALES EN TIEMPOS IGUALES</span>
+              <span id="k_posInfo" style="color:var(--gold-soft);">r = 1.00 UA</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 8: LAB 02 - TSIOLKOVSKY VS ACKERET ==================== -->
+    <section class="slide" data-tag="PARTE II · LAB 02 PROPULSIÓN" data-part="2" data-title="Lab 02: Tsiolkovsky vs Antimateria">
+      <div class="slide-wrap">
+        <div class="meta-label rv d1">LAB 02 // ECUACIONES DEL COHETE</div>
+        <h2 class="rv d2">La Barrera Exponencial: Químico vs. Antimateria</h2>
+
+        <div class="lab-layout">
+          <div class="rv d3">
+            <div class="eq-card">
+              <div class="eq-math">Químico: m₀/m_f = e^(Δv / v_e) &nbsp; [v_e = 4,434 km/s]</div>
+              <div class="eq-legend"><code>m₀</code> masa inicial · <code>m_f</code> masa seca · <code>Δv</code> incremento de velocidad. Crece exponencialmente.</div>
+            </div>
+            <div class="eq-card ice">
+              <div class="eq-math">Antimateria: m₀/m_f = [(1+β)/(1-β)]^(c/v_e) &nbsp; [v_e = 0,50 c]</div>
+              <div class="eq-legend"><code>β=v/c</code> fracción lumínica (frenado completo incluido · 50% p + 50% p̄).</div>
+            </div>
+
+            <div class="panel">
+              <div class="seg-group">
+                <button class="seg-btn active" id="btnChem" onclick="setRocketMode('chemical')">Químico (Hydrolox)</button>
+                <button class="seg-btn ice" id="btnAnti" onclick="setRocketMode('antimatter')">Antimateria (Beam-Core)</button>
+              </div>
+
+              <div class="control-group">
+                <div class="control-header"><span id="r_velTitle">Velocidad Objetivo (Δv)</span><strong id="r_velVal">17.0 km/s</strong></div>
+                <input type="range" id="r_velSlider" min="5" max="60" step="1" value="17">
+              </div>
+              <div class="control-group" style="margin-bottom:4px;">
+                <div class="control-header"><span>Masa Seca de la Nave (m_f)</span><strong id="r_massVal">1,000 kg</strong></div>
+                <input type="range" id="r_massSlider" min="500" max="5000" step="250" value="1000">
+              </div>
+
+              <div class="readout-grid">
+                <div class="readout-cell"><div class="readout-lbl">Razón de Masas m₀/m_f</div><div class="readout-num gold" id="r_ratioOut">46.25×</div></div>
+                <div class="readout-cell"><div class="readout-lbl">Propelente Requerido</div><div class="readout-num ice" id="r_fuelOut">45,250 kg</div></div>
+                <div class="readout-cell"><div class="readout-lbl">Viaje a Marte (1.5 UA)</div><div class="readout-num" id="r_marsOut">153 días</div></div>
+                <div class="readout-cell"><div class="readout-lbl">Viaje Próxima (4.24 al)</div><div class="readout-num coral" id="r_proxOut">74,800 años</div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="canvas-stage rv d4">
+            <canvas id="rocketLabCanvas" width="580" height="350"></canvas>
+            <div class="stage-footer">
+              <span>PROPORCIÓN VISUAL REAL: CARGA ÚTIL (m_f) VS. TANQUES (m_prop)</span>
+              <span id="r_statusNote" style="color:var(--sage);">VIABLE EN INGENIERÍA</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 9: LAB 03 - RELATIVIDAD ESPECIAL ==================== -->
+    <section class="slide" data-tag="PARTE II · LAB 03 RELATIVIDAD" data-part="2" data-title="Lab 03: Dilatación Temporal, Aberración y Doppler">
+      <div class="slide-wrap">
+        <div class="meta-label ice rv d1">LAB 03 // RELATIVIDAD ESPECIAL DE EINSTEIN</div>
+        <h2 class="rv d2">Dilatación Temporal, Aberración Estelar y Efecto Doppler</h2>
+
+        <div class="lab-layout">
+          <div class="rv d3">
+            <div class="eq-card ice">
+              <div class="eq-math">γ = 1/√(1 - β²) &nbsp;|&nbsp; Δτ = Δt / γ &nbsp;|&nbsp; E_k = (γ-1)mc²</div>
+              <div class="eq-legend"><code>γ</code> factor de Lorentz · <code>Δτ</code> reloj a bordo · <code>Δt</code> reloj Tierra.</div>
+            </div>
+            <div class="eq-card">
+              <div class="eq-math">cos θ' = (cos θ - β)/(1 - β cos θ) &nbsp;|&nbsp; f_obs = f₀√[(1+β)/(1-β)]</div>
+              <div class="eq-legend"><code>θ'</code> ángulo aparente de estrellas (aberración) · <code>f_obs</code> corrimiento Doppler azul al frente.</div>
+            </div>
+
+            <div class="panel">
+              <div class="control-group">
+                <div class="control-header"><span>Fracción de Velocidad de la Luz (β = v/c)</span><strong id="sr_betaVal">20% c</strong></div>
+                <input type="range" id="sr_betaSlider" min="0" max="99" step="1" value="20">
+              </div>
+
+              <div class="seg-group" style="margin-bottom:6px;">
+                <button class="seg-btn active" onclick="setSrDest(4.24, 'Próxima Centauri', this)">Próxima (4,24 al)</button>
+                <button class="seg-btn" onclick="setSrDest(10.5, 'Epsilon Eridani', this)">Epsilon (10,5 al)</button>
+                <button class="seg-btn" onclick="setSrDest(26670, 'Sagitario A*', this)">Sagitario A* (26.670 al)</button>
+              </div>
+
+              <div class="readout-grid">
+                <div class="readout-cell"><div class="readout-lbl">Factor Lorentz (γ)</div><div class="readout-num gold" id="sr_gammaOut">1.021</div></div>
+                <div class="readout-cell"><div class="readout-lbl">Energía Cinética / mc²</div><div class="readout-num ice" id="sr_ekOut">0.021 mc²</div></div>
+                <div class="readout-cell"><div class="readout-lbl">Tiempo Tierra (Δt)</div><div class="readout-num" id="sr_tEarth">21.20 años</div></div>
+                <div class="readout-cell"><div class="readout-lbl">Tiempo Nave (Δτ)</div><div class="readout-num sage" id="sr_tShip">20.77 años</div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="canvas-stage rv d4">
+            <canvas id="relLabCanvas" width="580" height="350"></canvas>
+            <div class="stage-footer">
+              <span>VISTA FRONTAL DE CABINA (ABERRACIÓN + DOPPLER) & RELOJES SINCRONIZADOS</span>
+              <span id="sr_dopplerOut" style="color:var(--ice);">Doppler frontal: 1.22× f₀</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 10: LAB 04 - ALCUBIERRE, CASIMIR Y GUSANO ==================== -->
+    <section class="slide" data-tag="PARTE II · LAB 04 ALCUBIERRE" data-part="2" data-title="Lab 04: Métrica de Alcubierre y Casimir">
+      <div class="slide-wrap">
+        <div class="meta-label rv d1">LAB 04 // RELATIVIDAD GENERAL Y ENERGÍA EXÓTICA</div>
+        <h2 class="rv d2">Métrica de Alcubierre, Efecto Casimir y Agujero de Gusano</h2>
+
+        <div class="lab-layout">
+          <div class="rv d3">
+            <div class="eq-card">
+              <div class="eq-math">ds² = -c²dt² + (dx - v_s·f(r_s)dt)² + dy² + dz²</div>
+              <div class="eq-legend"><code>f(r_s)</code> = [tanh σ(r_s+R) - tanh σ(r_s-R)] / (2 tanh σR). Dentro <code>f=1</code>: <code>a_local = 0</code> (sin fuerzas G).</div>
+            </div>
+            <div class="eq-card ice">
+              <div class="eq-math">u_Alc = -(c⁴/32πG)(v_s/c)²[(y²+z²)/r_s²](df/dr_s)² &nbsp;|&nbsp; u_Casimir = -π²ℏc/(720d⁴)</div>
+              <div class="eq-legend"><code>u &lt; 0</code> densidad de energía negativa; el mismo requisito <code>u+p &lt; 0</code> estabiliza un agujero de gusano.</div>
+            </div>
+
+            <div class="panel">
+              <div class="control-group">
+                <div class="control-header"><span>Factor Warp (W = v_s / c)</span><strong id="w_vVal">10 c</strong></div>
+                <input type="range" id="w_vSlider" min="1" max="100" step="1" value="10">
+              </div>
+              <div class="control-group">
+                <div class="control-header"><span>Gradiente de Pared σ (Inverso espesor / d)</span><strong id="w_sigVal">3.0</strong></div>
+                <input type="range" id="w_sigSlider" min="1.0" max="8.0" step="0.2" value="3.0">
+              </div>
+
+              <div class="readout-grid">
+                <div class="readout-cell"><div class="readout-lbl">Próxima Centauri (4,24 al)</div><div class="readout-num gold" id="w_proxOut">5.09 meses</div></div>
+                <div class="readout-cell"><div class="readout-lbl">Aceleración y Dilatación</div><div class="readout-num sage">0,00 g · γ = 1,000</div></div>
+                <div class="readout-cell"><div class="readout-lbl">Pico |u_Alc| relativo</div><div class="readout-num ice" id="w_uOut">900 × u₀</div></div>
+                <div class="readout-cell"><div class="readout-lbl">Casimir d = 10 nm</div><div class="readout-num">-4.32×10⁻² J/m³</div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="canvas-stage rv d4">
+            <canvas id="warpLabCanvas" width="580" height="350"></canvas>
+            <div class="stage-footer">
+              <span>MALLA 3D EXACTA DE θ = v_s(x_s/r_s)(df/dr_s): CONTRACCIÓN FRONTAL / EXPANSIÓN TRASERA</span>
+              <span style="color:var(--gold-soft);">BURBUJA PLANA f=1</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 11: LAB 05 - AGUJERO NEGRO Y ESCUDO LORENTZ ==================== -->
+    <section class="slide" data-tag="PARTE II · LAB 05 SCHWARZSCHILD" data-part="2" data-title="Lab 05: Schwarzschild y Escudo Magnético">
+      <div class="slide-wrap">
+        <div class="meta-label rv d1">LAB 05 // HORIZONTE DE EVENTOS Y PROTECCIÓN</div>
+        <h2 class="rv d2">Lente Gravitacional (Schwarzschild) y Escudo de Lorentz</h2>
+
+        <div class="lab-layout">
+          <div class="rv d3">
+            <div class="eq-card">
+              <div class="eq-math">r_s = 2GM/c² &nbsp;|&nbsp; r_ph = 1,5 r_s &nbsp;|&nbsp; b_crit = √27/2 · r_s ≈ 2,598 r_s</div>
+              <div class="eq-legend"><code>r_s</code> horizonte · <code>r_ph</code> esfera de fotones · <code>Δα ≈ 2r_s/b + (15π/16)(r_s/b)²</code> deflexión lumínica.</div>
+            </div>
+            <div class="eq-card ice">
+              <div class="eq-math">F_L = q(v × B) &nbsp;|&nbsp; r_L = γ m_p v / (q_e B) &nbsp;|&nbsp; pO₂ = P·(%O₂/100)</div>
+              <div class="eq-legend"><code>r_L</code> radio de giro magnético de protones cósmicos · <code>pO₂ ≈ 21,3 kPa</code> soporte vital.</div>
+            </div>
+
+            <div class="panel">
+              <div class="control-group">
+                <div class="control-header"><span>Parámetro de Impacto del Fotón (b / r_s)</span><strong id="bh_bVal">3.10 r_s</strong></div>
+                <input type="range" id="bh_bSlider" min="1.20" max="6.00" step="0.05" value="3.10">
+              </div>
+              <div class="control-group">
+                <div class="control-header"><span>Masa Agujero Negro (Sgr A* = 4.3M M☉)</span><strong id="bh_mVal">4.30 × 10⁶ M☉</strong></div>
+                <input type="range" id="bh_mSlider" min="1" max="10" step="0.1" value="4.3">
+              </div>
+              <div class="control-group" style="margin-bottom:4px;">
+                <div class="control-header"><span>Campo Magnético Escudo (B)</span><strong id="bh_magVal">4.5 T</strong></div>
+                <input type="range" id="bh_magSlider" min="0.5" max="12.0" step="0.5" value="4.5">
+              </div>
+
+              <div class="readout-grid">
+                <div class="readout-cell"><div class="readout-lbl">Estado del Fotón</div><div class="readout-num sage" id="bh_stateOut">DESVIADO (ESCAPA)</div></div>
+                <div class="readout-cell"><div class="readout-lbl">Deflexión Δα</div><div class="readout-num gold" id="bh_alphaOut">54.6°</div></div>
+                <div class="readout-cell"><div class="readout-lbl">Horizonte r_s</div><div class="readout-num ice" id="bh_rsOut">12.7M km</div></div>
+                <div class="readout-cell"><div class="readout-lbl">Radio Larmor r_L (100 MeV)</div><div class="readout-num" id="bh_rlOut">0.33 m</div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="canvas-stage rv d4">
+            <canvas id="bhLabCanvas" width="580" height="350"></canvas>
+            <div class="stage-footer">
+              <span>TRAZADO GEODÉSICO DE FOTONES (ESFERA 1,5 r_s + SOMBRA 2,598 r_s + ESCUDO B)</span>
+              <span id="bh_critLabel" style="color:var(--sage);">b &gt; b_crit</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 12: CIERRE ==================== -->
+    <section class="slide" data-tag="FASE FINAL · CONCLUSIONES" data-part="2" data-title="Conclusiones y Documentación">
+      <div class="slide-wrap">
+        <div class="meta-label rv d1">SÍNTESIS FINAL DEL PROYECTO</div>
+        <h2 class="rv d2">Simulador Validado + Rigor Matemático Auditado</h2>
+
+        <div class="cols-3" style="margin-top:18px;">
+          <div class="panel rv d3">
+            <div class="panel-title"><span>01 · SIMULACIÓN</span><span style="color:var(--sage);">OPERATIVA</span></div>
+            <p style="font-size:13.5px; color:var(--ink-secondary); line-height:1.55;">
+              Modelado 3D diferenciado por propulsión, aterrizaje en cuerpos sólidos, inserción orbital en gigantes gaseosos y rutas prefijadas sin fallos radiológicos.
+            </p>
+          </div>
+          <div class="panel rv d3">
+            <div class="panel-title"><span>02 · MATEMÁTICAS</span><span style="color:var(--gold);">EXACTAS</span></div>
+            <p style="font-size:13.5px; color:var(--ink-secondary); line-height:1.55;">
+              Kepler, Tsiolkovsky, Ackeret, Lorentz, Alcubierre-Casimir y Schwarzschild auditados dimensionalmente y verificados dentro del motor C# de Unity.
+            </p>
+          </div>
+          <div class="panel rv d4">
+            <div class="panel-title"><span>03 · ENTREGABLES</span><span style="color:var(--ice);">COMPLETOS</span></div>
+            <p style="font-size:13.5px; color:var(--ink-secondary); line-height:1.55;">
+              Ejecutable Win64, proyecto Unity en GitHub, documento técnico Word + PDF con formulario variable por variable y esta presentación interactiva.
+            </p>
+          </div>
+        </div>
+
+        <div style="margin-top:26px; display:flex; gap:12px; flex-wrap:wrap;" class="rv d4">
+          <button class="action-btn" onclick="goToSlide(0)">↺ Volver al Inicio</button>
+          <button class="action-btn" style="border-color:var(--ice); background:rgba(108,180,255,0.1);" onclick="goToSlide(2)">Visor 3D Naves</button>
+          <button class="action-btn" style="border-color:var(--sage); background:rgba(74,222,128,0.1);" onclick="goToSlide(10)">Lab Alcubierre 3D</button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Bottom HUD -->
+  <footer class="bottombar">
+    <div class="progress-line"><div class="progress-bar" id="progressBar"></div></div>
+
+    <div style="display:flex; align-items:center; gap:8px;">
+      <button class="nav-btn" id="prevBtn" onclick="prevSlide()">← Anterior</button>
+      <span class="counter" id="counter">01 / 12</span>
+      <button class="nav-btn" id="nextBtn" onclick="nextSlide()">Siguiente →</button>
+    </div>
+
+    <div style="font-family:var(--font-mono); font-size:10.5px; color:var(--ink-dim);">
+      ← / → NAVEGAR · M ÍNDICE · F PANTALLA COMPLETA
+    </div>
+
+    <div style="display:flex; align-items:center; gap:8px;">
+      <button class="nav-btn" onclick="toggleIndex()">Índice</button>
+      <button class="nav-btn" onclick="toggleFullscreen()">Pantalla Completa</button>
+    </div>
+  </footer>
+
+  <!-- Index Modal -->
+  <div class="modal-backdrop" id="indexModal" onclick="if(event.target===this) toggleIndex()">
+    <div class="index-box">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div class="meta-label" style="margin:0;">ÍNDICE DE DIAPOSITIVAS</div>
+        <button class="nav-btn" onclick="toggleIndex()">Cerrar [ESC]</button>
+      </div>
+      <div class="index-grid" id="indexGrid"></div>
+    </div>
+  </div>
+
+  <!-- Lightbox Modal for Simulation Captures -->
+  <div class="modal-backdrop" id="lightboxModal" onclick="closeLightbox()">
+    <div class="lightbox-content" onclick="event.stopPropagation()">
+      <img id="lightboxImg" src="" alt="Captura del simulador">
+      <div style="display:flex; justify-content:space-between; align-items:center; width:100%; font-family:var(--font-mono); font-size:12px; color:var(--ink-secondary);">
+        <span id="lightboxCap"></span>
+        <button class="nav-btn" onclick="closeLightbox()">Cerrar [ESC]</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* ================================================================
+       1. NAVIGATION, MODALS & BACKGROUND STARFIELD
+       ================================================================ */
+    const slides = Array.from(document.querySelectorAll('.slide'));
+    const progressBar = document.getElementById('progressBar');
+    const counter = document.getElementById('counter');
+    const sectionTag = document.getElementById('sectionTag');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const indexModal = document.getElementById('indexModal');
+    const indexGrid = document.getElementById('indexGrid');
+    const lightboxModal = document.getElementById('lightboxModal');
+    const lightboxImg = document.getElementById('lightboxImg');
+    const lightboxCap = document.getElementById('lightboxCap');
+
+    let cur = 0;
+
+    function buildIndex() {
+      indexGrid.innerHTML = '';
+      slides.forEach((s, i) => {
+        const btn = document.createElement('button');
+        btn.className = 'index-item' + (i === cur ? ' current' : '');
+        btn.innerHTML = `<div class="n">${String(i+1).padStart(2,'0')} · ${s.dataset.tag}</div><div class="t">${s.dataset.title}</div>`;
+        btn.onclick = () => { goToSlide(i); toggleIndex(); };
+        indexGrid.appendChild(btn);
+      });
+    }
+
+    function updateDeck() {
+      slides.forEach((s, i) => s.classList.toggle('active', i === cur));
+      progressBar.style.width = ((cur + 1) / slides.length * 100) + '%';
+      counter.textContent = `${String(cur+1).padStart(2,'0')} / ${String(slides.length).padStart(2,'0')}`;
+      const active = slides[cur];
+      sectionTag.textContent = active.dataset.tag;
+      sectionTag.classList.toggle('math', active.dataset.part === '2');
+      prevBtn.disabled = cur === 0;
+      nextBtn.disabled = cur === slides.length - 1;
+      buildIndex();
+    }
+
+    function goToSlide(i) { if (i >= 0 && i < slides.length) { cur = i; updateDeck(); } }
+    function nextSlide() { goToSlide(cur + 1); }
+    function prevSlide() { goToSlide(cur - 1); }
+    function toggleIndex() { indexModal.classList.toggle('open'); }
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+      else document.exitFullscreen?.();
+    }
+
+    function openLightbox(src, caption) {
+      lightboxImg.src = src;
+      lightboxCap.textContent = caption;
+      lightboxModal.classList.add('open');
+    }
+    function closeLightbox() { lightboxModal.classList.remove('open'); }
+
+    function toggleVerify(btn, n) {
+      const ok = btn.classList.toggle('ok');
+      btn.textContent = ok ? `[OK] Prueba 0${n} Verificada` : `[ ] Validar Prueba 0${n}`;
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT') return;
+      if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); nextSlide(); }
+      else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); prevSlide(); }
+      else if (e.key.toLowerCase() === 'm') toggleIndex();
+      else if (e.key.toLowerCase() === 'f') toggleFullscreen();
+      else if (e.key === 'Escape') { indexModal.classList.remove('open'); closeLightbox(); }
+    });
+
+    /* Subtle Deep-Space Observatory Background */
+    const bgCanvas = document.getElementById('bgCanvas');
+    const bgCtx = bgCanvas.getContext('2d');
+    let bgStars = [];
+    function initBg() {
+      bgCanvas.width = window.innerWidth;
+      bgCanvas.height = window.innerHeight;
+      bgStars = Array.from({ length: 140 }, () => ({
+        x: Math.random() * bgCanvas.width,
+        y: Math.random() * bgCanvas.height,
+        r: Math.random() * 1.4 + 0.3,
+        a: Math.random() * 0.55 + 0.15,
+        v: Math.random() * 0.12 + 0.03
+      }));
+    }
+    window.addEventListener('resize', initBg);
+    initBg();
+    function tickBg() {
+      bgCtx.clearRect(0, 0, bgCanvas.width, bgCanvas.height);
+      for (const s of bgStars) {
+        s.x -= s.v;
+        if (s.x < 0) s.x = bgCanvas.width;
+        bgCtx.fillStyle = `rgba(220, 232, 248, ${s.a})`;
+        bgCtx.fillRect(s.x, s.y, s.r, s.r);
+      }
+      requestAnimationFrame(tickBg);
+    }
+    tickBg();
+
+    /* ================================================================
+       2. SLIDE 1: HERO ORBITAL ASTROLABE
+       ================================================================ */
+    const heroCanvas = document.getElementById('heroOrbitCanvas');
+    const hCtx = heroCanvas.getContext('2d');
+    let heroT = 0;
+    function drawHero() {
+      const w = heroCanvas.width, h = heroCanvas.height;
+      hCtx.clearRect(0, 0, w, h);
+      heroT += 0.012;
+      const cx = w / 2, cy = h / 2;
+
+      // Reference concentric astrolabe rings
+      [60, 105, 148].forEach((r, idx) => {
+        hCtx.strokeStyle = idx === 2 ? 'rgba(229,169,60,0.3)' : 'rgba(214,226,245,0.12)';
+        hCtx.lineWidth = 1;
+        hCtx.setLineDash(idx === 1 ? [4, 5] : []);
+        hCtx.beginPath();
+        hCtx.arc(cx, cy, r, 0, Math.PI * 2);
+        hCtx.stroke();
+      });
+      hCtx.setLineDash([]);
+
+      // Central star
+      const g = hCtx.createRadialGradient(cx, cy, 3, cx, cy, 24);
+      g.addColorStop(0, '#fff7dc');
+      g.addColorStop(0.5, '#e5a93c');
+      g.addColorStop(1, 'rgba(229,169,60,0)');
+      hCtx.fillStyle = g;
+      hCtx.beginPath(); hCtx.arc(cx, cy, 24, 0, Math.PI * 2); hCtx.fill();
+
+      // 3 Propulsion orbiters
+      const crafts = [
+        { r: 60, sp: 1.0, col: '#f5cd79', lbl: 'QUÍMICO (17 km/s)' },
+        { r: 105, sp: 1.85, col: '#6cb4ff', lbl: 'ANTIMATERIA (0.20c)' },
+        { r: 148, sp: 3.1, col: '#4ade80', lbl: 'ALCUBIERRE (10c–1000c)' }
+      ];
+      crafts.forEach((c, idx) => {
+        const ang = heroT * c.sp + idx * 2.1;
+        const x = cx + Math.cos(ang) * c.r;
+        const y = cy + Math.sin(ang) * c.r;
+        hCtx.fillStyle = c.col;
+        hCtx.beginPath(); hCtx.arc(x, y, 4.5, 0, Math.PI * 2); hCtx.fill();
+
+        hCtx.strokeStyle = 'rgba(255,255,255,0.16)';
+        hCtx.beginPath(); hCtx.moveTo(x, y); hCtx.lineTo(x + 14, y - 10); hCtx.stroke();
+        hCtx.fillStyle = c.col;
+        hCtx.font = '10px "IBM Plex Mono", monospace';
+        hCtx.fillText(c.lbl, x + 17, y - 7);
+      });
+
+      requestAnimationFrame(drawHero);
+    }
+    drawHero();
+
+    /* ================================================================
+       3. SLIDE 3: INTERACTIVE 3D SHIP WIREFRAME VIEWER
+       ================================================================ */
+    const s3Canvas = document.getElementById('ship3dCanvas');
+    const s3Ctx = s3Canvas.getContext('2d');
+    let currentShip = 'chemical';
+    let yaw = 0.55, pitch = 0.28, dragging = false, lastX = 0, lastY = 0;
+
+    s3Canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; s3Canvas.style.cursor = 'grabbing'; });
+    window.addEventListener('mouseup', () => { dragging = false; s3Canvas.style.cursor = 'grab'; });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      yaw += (e.clientX - lastX) * 0.01;
+      pitch = Math.max(-1.1, Math.min(1.1, pitch + (e.clientY - lastY) * 0.01));
+      lastX = e.clientX; lastY = e.clientY;
+    });
+
+    function selectShipModel(type, btn) {
+      currentShip = type;
+      document.querySelectorAll('#shipModelBtns .seg-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const nameEl = document.getElementById('shipModelName');
+      const specEl = document.getElementById('shipModelSpec');
+      if (type === 'chemical') {
+        nameEl.textContent = 'HYDROLOX LOX/LH2 · COHETE MULTIFASE';
+        specEl.textContent = 'v_e = 4,43 km/s · Aterrizaje Directo';
+      } else if (type === 'antimatter') {
+        nameEl.textContent = 'ANTIMATERIA BEAM-CORE · RADIADORES + TANQUES';
+        specEl.textContent = 'v_e = 0,50 c · Órbita en Gaseosos';
+      } else {
+        nameEl.textContent = 'ALCUBIERRE WARP · DOBLE ANILLO CASIMIR';
+        specEl.textContent = 'v_s = 10c–1000c · Burbuja Métrica';
+      }
+    }
+
+    function proj3D(x, y, z, w, h, scale = 92) {
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const x1 = x * cy - z * sy;
+      const z1 = x * sy + z * cy;
+      const y2 = y * cp - z1 * sp;
+      const z2 = y * sp + z1 * cp;
+      const persp = 4.6 / (4.6 - z2 * 0.45);
+      return { sx: w / 2 + x1 * scale * persp, sy: h / 2 - y2 * scale * persp, z: z2 };
+    }
+
+    function drawRing3D(ctx, cx, r, segs, col, w, h, width = 1.6) {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const p = proj3D(cx, Math.cos(a) * r, Math.sin(a) * r, w, h);
+        if (i === 0) ctx.moveTo(p.sx, p.sy);
+        else ctx.lineTo(p.sx, p.sy);
+      }
+      ctx.stroke();
+    }
+
+    function drawBox3D(ctx, x0, x1, ry, rz, col, w, h) {
+      const pts = [
+        [x0,-ry,-rz],[x1,-ry,-rz],[x1,ry,-rz],[x0,ry,-rz],
+        [x0,-ry,rz],[x1,-ry,rz],[x1,ry,rz],[x0,ry,rz]
+      ].map(p => proj3D(p[0], p[1], p[2], w, h));
+      const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+      ctx.strokeStyle = col; ctx.lineWidth = 1.2;
+      edges.forEach(([a,b]) => {
+        ctx.beginPath(); ctx.moveTo(pts[a].sx, pts[a].sy); ctx.lineTo(pts[b].sx, pts[b].sy); ctx.stroke();
+      });
+    }
+
+    function drawShip3D() {
+      const w = s3Canvas.width, h = s3Canvas.height;
+      s3Ctx.clearRect(0, 0, w, h);
+      if (!dragging) yaw += 0.007;
+
+      // Subtle reference axes
+      const o = proj3D(0,0,0,w,h), ax = proj3D(2.2,0,0,w,h);
+      s3Ctx.strokeStyle = 'rgba(255,255,255,0.08)'; s3Ctx.setLineDash([3,4]);
+      s3Ctx.beginPath(); s3Ctx.moveTo(o.sx, o.sy); s3Ctx.lineTo(ax.sx, ax.sy); s3Ctx.stroke();
+      s3Ctx.setLineDash([]);
+
+      const drawCyl = (x0, x1, r, col) => {
+        drawRing3D(s3Ctx, x0, r, 24, col, w, h, 1.3);
+        drawRing3D(s3Ctx, x1, r, 24, col, w, h, 1.3);
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2;
+          const p0 = proj3D(x0, Math.cos(a)*r, Math.sin(a)*r, w, h);
+          const p1 = proj3D(x1, Math.cos(a)*r, Math.sin(a)*r, w, h);
+          s3Ctx.strokeStyle = col; s3Ctx.lineWidth = 1;
+          s3Ctx.beginPath(); s3Ctx.moveTo(p0.sx, p0.sy); s3Ctx.lineTo(p1.sx, p1.sy); s3Ctx.stroke();
+        }
+      };
+
+      const labelPart = (x, y, z, txt, col) => {
+        const p = proj3D(x, y, z, w, h);
+        s3Ctx.fillStyle = col;
+        s3Ctx.font = '10.5px "IBM Plex Mono", monospace';
+        s3Ctx.fillText(txt, p.sx + 6, p.sy - 6);
+      };
+
+      if (currentShip === 'chemical') {
+        drawCyl(-1.5, 0.9, 0.34, '#e5a93c');
+        // Nosecone
+        const tip = proj3D(1.65, 0, 0, w, h);
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          const b = proj3D(0.9, Math.cos(a)*0.34, Math.sin(a)*0.34, w, h);
+          s3Ctx.strokeStyle = '#f5cd79'; s3Ctx.beginPath(); s3Ctx.moveTo(b.sx, b.sy); s3Ctx.lineTo(tip.sx, tip.sy); s3Ctx.stroke();
+        }
+        // 4 Stabilizer Fins
+        for (let k = 0; k < 4; k++) {
+          const a = k * Math.PI / 2;
+          const p1 = proj3D(-1.1, Math.cos(a)*0.34, Math.sin(a)*0.34, w, h);
+          const p2 = proj3D(-1.55, Math.cos(a)*0.72, Math.sin(a)*0.72, w, h);
+          const p3 = proj3D(-1.5, Math.cos(a)*0.34, Math.sin(a)*0.34, w, h);
+          s3Ctx.strokeStyle = '#98a6bd';
+          s3Ctx.beginPath(); s3Ctx.moveTo(p1.sx,p1.sy); s3Ctx.lineTo(p2.sx,p2.sy); s3Ctx.lineTo(p3.sx,p3.sy); s3Ctx.stroke();
+        }
+        labelPart(1.3, 0.3, 0, 'Cápsula / Escudo Térmico', '#f5cd79');
+        labelPart(-0.3, -0.5, 0, 'Tanques LOX / LH2', '#98a6bd');
+        labelPart(-1.5, -0.6, 0, 'Tobera RS-25', '#e5a93c');
+      } else if (currentShip === 'antimatter') {
+        drawBox3D(s3Ctx, -1.6, 1.4, 0.14, 0.14, '#98a6bd', w, h);
+        drawBox3D(s3Ctx, 1.0, 1.65, 0.24, 0.24, '#e5a93c', w, h);
+        // Radiators
+        drawBox3D(s3Ctx, -0.3, 0.65, 0.02, 0.95, '#f5cd79', w, h);
+        // Magnetic ring & spheres
+        drawRing3D(s3Ctx, -1.55, 0.58, 28, '#6cb4ff', w, h, 2.2);
+        drawRing3D(s3Ctx, -0.8, 0.36, 18, '#b8dcff', w, h, 1.4);
+        labelPart(1.3, 0.35, 0, 'Módulo Tripulación', '#e5a93c');
+        labelPart(0.1, 0.2, 0.85, 'Radiadores Térmicos', '#f5cd79');
+        labelPart(-1.55, -0.65, 0, 'Tobera Magnética p-p̄', '#6cb4ff');
+      } else {
+        drawCyl(-1.1, 1.1, 0.28, '#e2e8f0');
+        // Nose & aft cones
+        const nose = proj3D(1.55, 0, 0, w, h), aft = proj3D(-1.45, 0, 0, w, h);
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2;
+          const fn = proj3D(1.1, Math.cos(a)*0.28, Math.sin(a)*0.28, w, h);
+          const fa = proj3D(-1.1, Math.cos(a)*0.28, Math.sin(a)*0.28, w, h);
+          s3Ctx.strokeStyle = '#98a6bd';
+          s3Ctx.beginPath(); s3Ctx.moveTo(fn.sx, fn.sy); s3Ctx.lineTo(nose.sx, nose.sy); s3Ctx.stroke();
+          s3Ctx.beginPath(); s3Ctx.moveTo(fa.sx, fa.sy); s3Ctx.lineTo(aft.sx, aft.sy); s3Ctx.stroke();
+        }
+        // Double Casimir Warp Rings + Struts
+        drawRing3D(s3Ctx, 0.55, 0.96, 36, '#6cb4ff', w, h, 2.6);
+        drawRing3D(s3Ctx, 0.55, 0.84, 36, '#4ade80', w, h, 1.2);
+        drawRing3D(s3Ctx, -0.65, 1.12, 36, '#6cb4ff', w, h, 2.6);
+        drawRing3D(s3Ctx, -0.65, 1.00, 36, '#e5a93c', w, h, 1.2);
+        [0, Math.PI/2, Math.PI, 3*Math.PI/2].forEach(a => {
+          const pA = proj3D(0.55, Math.cos(a)*0.28, Math.sin(a)*0.28, w, h);
+          const pB = proj3D(0.55, Math.cos(a)*0.84, Math.sin(a)*0.84, w, h);
+          s3Ctx.strokeStyle = '#64748b'; s3Ctx.beginPath(); s3Ctx.moveTo(pA.sx, pA.sy); s3Ctx.lineTo(pB.sx, pB.sy); s3Ctx.stroke();
+        });
+        labelPart(0.55, 1.0, 0, 'Anillo Casimir Proa', '#6cb4ff');
+        labelPart(-0.65, -1.15, 0, 'Anillo Métrico Popa', '#e5a93c');
+        labelPart(1.3, 0.25, 0, 'Observatorio Cuántico', '#fff');
+      }
+
+      requestAnimationFrame(drawShip3D);
+    }
+    drawShip3D();
+
+    /* ================================================================
+       4. LAB 01 (SLIDE 7): KEPLER, GRAVITY & ATMOSPHERE (ANIMATED CYCLES)
+       ================================================================ */
+    const kLabCanvas = document.getElementById('keplerLabCanvas');
+    const klCtx = kLabCanvas.getContext('2d');
+    const keSlider = document.getElementById('k_eSlider');
+    const kaSlider = document.getElementById('k_aSlider');
+    const khSlider = document.getElementById('k_hSlider');
+    let kTheta = 0;
+    let orbitCount = 1;
+    let sweepSectors = [];
+    let airParticles = Array.from({ length: 34 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      sp: 0.6 + Math.random() * 0.8
+    }));
+
+    function updateKeplerUI() {
+      const e = Number(keSlider.value);
+      const a = Number(kaSlider.value);
+      const hKm = Number(khSlider.value);
+      document.getElementById('k_eVal').textContent = e.toFixed(2);
+      document.getElementById('k_aVal').textContent = a.toFixed(2) + ' UA';
+      document.getElementById('k_hVal').textContent = hKm + ' km';
+
+      const T = Math.pow(a, 1.5);
+      const g = 9.81 * Math.pow(6371 / (6371 + hKm), 2);
+      const rho = 1.225 * Math.exp(-hKm / 8.5);
+      document.getElementById('k_tOut').textContent = T.toFixed(2) + ' años';
+      document.getElementById('k_gOut').textContent = g.toFixed(2) + ' m/s²';
+      document.getElementById('k_rhoOut').textContent = rho < 0.001 ? rho.toExponential(2) + ' kg/m³' : rho.toFixed(3) + ' kg/m³';
+    }
+    [keSlider, kaSlider, khSlider].forEach(el => el.addEventListener('input', () => {
+      sweepSectors = [];
+      kTheta = 0;
+      orbitCount = 1;
+      updateKeplerUI();
+    }));
+    updateKeplerUI();
+
+    let lastSectorMark = 0;
+    function tickKeplerLab() {
+      const w = kLabCanvas.width, h = kLabCanvas.height;
+      klCtx.clearRect(0, 0, w, h);
+
+      const e = Number(keSlider.value);
+      const aAU = Number(kaSlider.value);
+      const hKm = Number(khSlider.value);
+      const rhoNorm = Math.exp(-hKm / 8.5);
+
+      const orbitCx = w * 0.41, orbitCy = h * 0.53;
+      const aPx = 148;
+      const bPx = aPx * Math.sqrt(1 - e * e);
+      const focusX = orbitCx + aPx * e;
+
+      const rAU = aAU * (1 - e * e) / (1 + e * Math.cos(kTheta));
+      const vKms = 29.78 * Math.sqrt(2 / rAU - 1 / aAU);
+      document.getElementById('k_vOut').textContent = vKms.toFixed(1) + ' km/s';
+      const deg = ((kTheta * 180 / Math.PI) % 360).toFixed(0);
+      document.getElementById('k_posInfo').textContent = `Órbita #${orbitCount} · r = ${rAU.toFixed(2)} UA · θ = ${deg}°`;
+
+      // 2nd Law exact angular velocity: dtheta/dt proportional to 1 / (r^2 * a^1.5)
+      const rNorm = (1 - e * e) / (1 + e * Math.cos(kTheta));
+      const speedScale = Math.max(0.35, 1.35 / Math.sqrt(aAU));
+      const dTheta = (0.015 * speedScale) / (rNorm * rNorm);
+      const prevTheta = kTheta;
+      kTheta += dTheta;
+      if (Math.floor(kTheta / (Math.PI * 2)) + 1 > orbitCount) {
+        orbitCount = Math.floor(kTheta / (Math.PI * 2)) + 1;
+      }
+
+      // Sweep equal-time area sectors continuously
+      lastSectorMark += 1;
+      if (lastSectorMark % 20 === 0) {
+        sweepSectors.push({ t0: prevTheta, t1: kTheta + dTheta * 11 });
+        if (sweepSectors.length > 6) sweepSectors.shift();
+      }
+
+      sweepSectors.forEach((sec, idx) => {
+        const alpha = 0.08 + (idx / Math.max(1, sweepSectors.length)) * 0.20;
+        klCtx.fillStyle = idx % 2 === 0 ? `rgba(108, 180, 255, ${alpha})` : `rgba(229, 169, 60, ${alpha})`;
+        klCtx.beginPath();
+        klCtx.moveTo(focusX, orbitCy);
+        const span = Math.max(0.02, sec.t1 - sec.t0);
+        for (let i = 0; i <= 14; i++) {
+          const t = sec.t0 + (i / 14) * span;
+          const rr = aPx * (1 - e * e) / (1 + e * Math.cos(t));
+          klCtx.lineTo(focusX + rr * Math.cos(t), orbitCy - rr * Math.sin(t));
+        }
+        klCtx.closePath();
+        klCtx.fill();
+      });
+
+      // Orbit ellipse + Perihelion/Aphelion markers
+      klCtx.strokeStyle = 'rgba(214, 226, 245, 0.34)';
+      klCtx.lineWidth = 1.4;
+      klCtx.beginPath();
+      klCtx.ellipse(orbitCx, orbitCy, aPx, bPx, 0, 0, Math.PI * 2);
+      klCtx.stroke();
+
+      const rPx = aPx * (1 - e * e) / (1 + e * Math.cos(kTheta));
+      const px = focusX + rPx * Math.cos(kTheta);
+      const py = orbitCy - rPx * Math.sin(kTheta);
+
+      // Radius vector
+      klCtx.strokeStyle = 'rgba(74, 222, 128, 0.65)';
+      klCtx.setLineDash([4, 4]);
+      klCtx.beginPath(); klCtx.moveTo(focusX, orbitCy); klCtx.lineTo(px, py); klCtx.stroke();
+      klCtx.setLineDash([]);
+
+      // Sun
+      const sg = klCtx.createRadialGradient(focusX, orbitCy, 3, focusX, orbitCy, 22);
+      sg.addColorStop(0, '#fff7dc'); sg.addColorStop(0.5, '#e5a93c'); sg.addColorStop(1, 'rgba(229,169,60,0)');
+      klCtx.fillStyle = sg;
+      klCtx.beginPath(); klCtx.arc(focusX, orbitCy, 22, 0, Math.PI * 2); klCtx.fill();
+
+      // Tangential velocity vector
+      const vx = -Math.sin(kTheta);
+      const vy = -(e + Math.cos(kTheta));
+      const vNorm = Math.hypot(vx, vy) || 1;
+      const vLen = Math.min(62, vKms * 1.2);
+      klCtx.strokeStyle = '#6cb4ff'; klCtx.lineWidth = 2.2;
+      klCtx.beginPath(); klCtx.moveTo(px, py); klCtx.lineTo(px + (vx/vNorm)*vLen, py - (vy/vNorm)*vLen); klCtx.stroke();
+
+      // Planet dot
+      klCtx.fillStyle = '#6cb4ff';
+      klCtx.beginPath(); klCtx.arc(px, py, 6.5, 0, Math.PI * 2); klCtx.fill();
+
+      // Top live interpretation banner
+      klCtx.font = '10.5px "IBM Plex Mono", monospace';
+      klCtx.fillStyle = rAU < aAU ? '#f5cd79' : '#9ed0ff';
+      klCtx.fillText(
+        rAU < aAU ? `CICLO #${orbitCount}: CERCA DEL SOL (r<a) ⇒ ACELERA (${vKms.toFixed(1)} km/s)`
+                  : `CICLO #${orbitCount}: LEJOS DEL SOL (r>a) ⇒ FRENA (${vKms.toFixed(1)} km/s)`,
+        16, 22
+      );
+
+      // Right Side: Live Animated Atmospheric Drag Column
+      const gx = w - 108, gy = 38, gw = 74, gh = h - 62;
+      const atmoGrad = klCtx.createLinearGradient(0, gy + gh, 0, gy);
+      atmoGrad.addColorStop(0, 'rgba(108, 180, 255, 0.45)');
+      atmoGrad.addColorStop(0.4, 'rgba(108, 180, 255, 0.14)');
+      atmoGrad.addColorStop(1, 'rgba(5, 7, 12, 0.08)');
+      klCtx.fillStyle = atmoGrad;
+      klCtx.fillRect(gx, gy, gw, gh);
+      klCtx.strokeStyle = 'rgba(214,226,245,0.28)';
+      klCtx.strokeRect(gx, gy, gw, gh);
+
+      // Animated air molecules rising/streaming past capsule proportional to rho(h)
+      const activeMolCount = Math.round(4 + rhoNorm * 30);
+      for (let i = 0; i < activeMolCount; i++) {
+        const m = airParticles[i];
+        m.y += 0.015 * m.sp * (0.4 + rhoNorm * 1.4);
+        if (m.y > 1) { m.y = 0; m.x = Math.random(); }
+        klCtx.fillStyle = `rgba(158, 208, 255, ${0.15 + rhoNorm * 0.65})`;
+        klCtx.fillRect(gx + 6 + m.x * (gw - 12), gy + m.y * gh, 2, 4 + rhoNorm * 6);
+      }
+
+      // Entry Capsule at altitude h + thermal drag bow shock
+      const altY = gy + gh - (hKm / 100) * (gh - 18) - 9;
+      if (rhoNorm > 0.08) {
+        klCtx.strokeStyle = `rgba(229, 169, 60, ${Math.min(0.95, rhoNorm * 1.2)})`;
+        klCtx.lineWidth = 2.2;
+        klCtx.beginPath();
+        klCtx.arc(gx + gw / 2, altY + 2, 13, 0.2, Math.PI - 0.2);
+        klCtx.stroke();
+      }
+      klCtx.fillStyle = '#f1f5fb';
+      klCtx.beginPath(); klCtx.arc(gx + gw / 2, altY, 6, 0, Math.PI * 2); klCtx.fill();
+
+      klCtx.fillStyle = '#f5cd79';
+      klCtx.fillText(`h=${hKm}km`, gx + 6, altY - 11);
+      klCtx.fillStyle = rhoNorm > 0.05 ? '#f5cd79' : '#4ade80';
+      klCtx.fillText(rhoNorm > 0.05 ? 'ARRASTRE' : 'VACÍO', gx + 10, gy + gh + 14);
+
+      requestAnimationFrame(tickKeplerLab);
+    }
+    tickKeplerLab();
+
+    /* ================================================================
+       5. LAB 02 (SLIDE 8): ROCKET FLIGHT CYCLE + TANK PROPORTION
+       ================================================================ */
+    const rCanvas = document.getElementById('rocketLabCanvas');
+    const rCtx = rCanvas.getContext('2d');
+    const rvSlider = document.getElementById('r_velSlider');
+    const rmSlider = document.getElementById('r_massSlider');
+    let rocketMode = 'chemical';
+    let plumeT = 0;
+    let flightProgress = 0;
+    let flightCycle = 1;
+    let exhaustParticles = Array.from({ length: 28 }, () => ({
+      dx: Math.random(),
+      dy: (Math.random() - 0.5) * 14,
+      life: Math.random()
+    }));
+
+    function setRocketMode(m) {
+      rocketMode = m;
+      flightProgress = 0;
+      document.getElementById('btnChem').classList.toggle('active', m === 'chemical');
+      document.getElementById('btnAnti').classList.toggle('active', m === 'antimatter');
+      if (m === 'chemical') {
+        rvSlider.min = 5; rvSlider.max = 60; rvSlider.value = 17;
+        document.getElementById('r_velTitle').textContent = 'Velocidad Δv Químico (km/s)';
+      } else {
+        rvSlider.min = 5; rvSlider.max = 60; rvSlider.value = 20;
+        document.getElementById('r_velTitle').textContent = 'Velocidad Crucero Antimateria (% c)';
+      }
+      updateRocketLab();
+    }
+
+    function fmtMass(kg) {
+      if (!isFinite(kg) || kg > 1e18) return '> 10¹⁸ kg (Imposible)';
+      if (kg >= 1e9) return (kg / 1e9).toFixed(2) + ' Gt';
+      if (kg >= 1e6) return (kg / 1e6).toFixed(2) + ' kt';
+      if (kg >= 1e3) return (kg / 1e3).toFixed(1) + ' t';
+      return kg.toFixed(0) + ' kg';
+    }
+
+    let currentRatio = 46.25;
+    let currentVKms = 17;
+    function updateRocketLab() {
+      const val = Number(rvSlider.value);
+      const mf = Number(rmSlider.value);
+      document.getElementById('r_massVal').textContent = mf.toLocaleString('es-ES') + ' kg';
+
+      const marsKm = 225e6;
+      const proxKm = 4.24 * 9.461e12;
+      let vKms, ratio;
+
+      if (rocketMode === 'chemical') {
+        vKms = val;
+        document.getElementById('r_velVal').textContent = val.toFixed(1) + ' km/s';
+        ratio = Math.exp((val * 1000) / 4434);
+      } else {
+        const beta = val / 100;
+        vKms = beta * 299792.458;
+        document.getElementById('r_velVal').textContent = val + '% c';
+        const r1 = (1 + beta) / (1 - beta);
+        ratio = r1 * r1;
+      }
+      currentRatio = ratio;
+      currentVKms = vKms;
+      const fuel = mf * (ratio - 1);
+
+      document.getElementById('r_ratioOut').textContent = ratio > 9999 ? ratio.toExponential(2) + '×' : ratio.toFixed(2) + '×';
+      document.getElementById('r_fuelOut').textContent = fmtMass(fuel);
+
+      const marsDays = (marsKm / vKms) / 86400;
+      document.getElementById('r_marsOut').textContent = marsDays < 2 ? (marsDays * 24).toFixed(1) + ' horas' : marsDays.toFixed(1) + ' días';
+
+      const proxYears = (proxKm / vKms) / 31557600;
+      document.getElementById('r_proxOut').textContent = proxYears > 100 ? Math.round(proxYears).toLocaleString('es-ES') + ' años' : proxYears.toFixed(1) + ' años';
+
+      const note = document.getElementById('r_statusNote');
+      if (ratio > 200) {
+        note.textContent = 'COLAPSO EXPONENCIAL: INVIABLE FÍSICAMENTE';
+        note.style.color = 'var(--coral)';
+      } else if (rocketMode === 'antimatter') {
+        note.textContent = 'PROPULSIÓN RELATIVISTA VIABLE (BEAM-CORE)';
+        note.style.color = 'var(--ice)';
+      } else {
+        note.textContent = 'VIABLE PARA ÓRBITA / LUNA';
+        note.style.color = 'var(--sage)';
+      }
+    }
+    rvSlider.addEventListener('input', updateRocketLab);
+    rmSlider.addEventListener('input', updateRocketLab);
+    updateRocketLab();
+
+    function drawRocketLab() {
+      const w = rCanvas.width, h = rCanvas.height;
+      rCtx.clearRect(0, 0, w, h);
+      plumeT += 0.16;
+
+      // Advance animated flight cycle (speed scales visibly between Chemical and Antimatter)
+      const cycleRate = rocketMode === 'antimatter'
+        ? 0.0055 + (currentVKms / 300000) * 0.012
+        : 0.0018 + (currentVKms / 60) * 0.0028;
+      flightProgress += cycleRate;
+      if (flightProgress >= 1) {
+        flightProgress = 0;
+        flightCycle += 1;
+      }
+
+      // === TOP BAND: ANIMATED MISSION TRANSIT CYCLE (TIERRA -> MARTE) ===
+      const trackY = 58, xEarth = 56, xMars = w - 56;
+      rCtx.font = '10.5px "IBM Plex Mono", monospace';
+      rCtx.fillStyle = '#98a6bd';
+      rCtx.fillText(`CICLO DE VUELO #${flightCycle} (TIERRA → MARTE) · ${rocketMode === 'antimatter' ? 'IMPULSO RELATIVISTA' : 'QUEMADO QUÍMICO'}`, 24, 22);
+
+      // Trajectory line
+      rCtx.strokeStyle = 'rgba(214,226,245,0.22)';
+      rCtx.setLineDash([4, 4]);
+      rCtx.beginPath(); rCtx.moveTo(xEarth, trackY); rCtx.lineTo(xMars, trackY); rCtx.stroke();
+      rCtx.setLineDash([]);
+
+      // Earth & Mars dots
+      rCtx.fillStyle = '#6cb4ff';
+      rCtx.beginPath(); rCtx.arc(xEarth, trackY, 10, 0, Math.PI * 2); rCtx.fill();
+      rCtx.fillStyle = '#e5a93c';
+      rCtx.beginPath(); rCtx.arc(xMars, trackY, 8, 0, Math.PI * 2); rCtx.fill();
+      rCtx.fillStyle = '#98a6bd';
+      rCtx.fillText('TIERRA', xEarth - 20, trackY + 24);
+      rCtx.fillText('MARTE', xMars - 16, trackY + 24);
+
+      // Ship moving in flight cycle (ease-in-out acceleration + deceleration)
+      const easeP = flightProgress < 0.5
+        ? 2 * flightProgress * flightProgress
+        : 1 - Math.pow(-2 * flightProgress + 2, 2) / 2;
+      const shipX = xEarth + 14 + easeP * (xMars - xEarth - 28);
+      const isAccelerating = flightProgress < 0.45;
+      const isBraking = flightProgress > 0.58 && rocketMode === 'antimatter';
+
+      // Exhaust jet in flight transit
+      if (isAccelerating || isBraking) {
+        const dir = isBraking ? 1 : -1;
+        rCtx.strokeStyle = rocketMode === 'antimatter' ? '#6cb4ff' : '#f5cd79';
+        rCtx.lineWidth = 2.5;
+        rCtx.beginPath();
+        rCtx.moveTo(shipX, trackY);
+        rCtx.lineTo(shipX + dir * (rocketMode === 'antimatter' ? 28 : 16), trackY);
+        rCtx.stroke();
+      }
+      rCtx.fillStyle = '#ffffff';
+      rCtx.beginPath();
+      rCtx.moveTo(shipX + 10, trackY);
+      rCtx.lineTo(shipX - 7, trackY - 5);
+      rCtx.lineTo(shipX - 7, trackY + 5);
+      rCtx.closePath();
+      rCtx.fill();
+
+      // Fuel remaining bar during this burn cycle
+      const fuelRemainingPct = Math.max(0.04, 1 - Math.min(1, flightProgress * (rocketMode === 'antimatter' ? 1.0 : 2.2)));
+      rCtx.fillStyle = '#9ed0ff';
+      rCtx.fillText(`Progreso: ${(flightProgress * 100).toFixed(0)}% · Propelente restante: ${(fuelRemainingPct * 100).toFixed(0)}%`, 24, 98);
+
+      // Divider
+      rCtx.strokeStyle = 'rgba(255,255,255,0.08)';
+      rCtx.beginPath(); rCtx.moveTo(20, 114); rCtx.lineTo(w - 20, 114); rCtx.stroke();
+
+      // === BOTTOM BAND: DYNAMIC TANK PROPORTION + ANIMATED EXHAUST PARTICLES ===
+      const cy = 196;
+      const payloadW = 54;
+      const tankLen = Math.min(340, Math.max(28, Math.log10(Math.max(1.1, currentRatio)) * 78));
+      const startX = w * 0.78;
+      const plumeX = startX - payloadW - tankLen;
+
+      // Animated Exhaust Particle Stream proportional to ve
+      const jetSpeed = rocketMode === 'antimatter' ? 0.085 : 0.028;
+      const jetSpread = rocketMode === 'antimatter' ? 130 : 68;
+      exhaustParticles.forEach(p => {
+        p.life += jetSpeed;
+        if (p.life > 1) { p.life = 0; p.dy = (Math.random() - 0.5) * 18; }
+        const px = plumeX - p.life * jetSpread;
+        const py = cy + p.dy * p.life;
+        rCtx.fillStyle = rocketMode === 'antimatter'
+          ? `rgba(108, 180, 255, ${1 - p.life})`
+          : `rgba(245, 205, 121, ${1 - p.life})`;
+        rCtx.beginPath(); rCtx.arc(px, py, 1.8 + (1 - p.life) * 2, 0, Math.PI * 2); rCtx.fill();
+      });
+
+      // Propellant Tank depleting dynamically in sync with flightProgress!
+      const tankBgCol = rocketMode === 'antimatter' ? 'rgba(108, 180, 255, 0.08)' : 'rgba(229, 169, 60, 0.08)';
+      const tankFillCol = currentRatio > 200 ? 'rgba(248, 113, 113, 0.28)' : (rocketMode === 'antimatter' ? 'rgba(108, 180, 255, 0.28)' : 'rgba(229, 169, 60, 0.28)');
+      rCtx.fillStyle = tankBgCol;
+      rCtx.fillRect(plumeX, cy - 22, tankLen, 44);
+      rCtx.fillStyle = tankFillCol;
+      const fillW = tankLen * fuelRemainingPct;
+      rCtx.fillRect(plumeX + (tankLen - fillW), cy - 22, fillW, 44);
+      rCtx.strokeStyle = currentRatio > 200 ? '#f87171' : (rocketMode === 'antimatter' ? '#6cb4ff' : '#e5a93c');
+      rCtx.lineWidth = 1.6;
+      rCtx.strokeRect(plumeX, cy - 22, tankLen, 44);
+
+      const ribs = Math.max(2, Math.floor(tankLen / 28));
+      for (let i = 1; i < ribs; i++) {
+        const rx = plumeX + (i / ribs) * tankLen;
+        rCtx.strokeStyle = 'rgba(255,255,255,0.14)';
+        rCtx.beginPath(); rCtx.moveTo(rx, cy - 22); rCtx.lineTo(rx, cy + 22); rCtx.stroke();
+      }
+
+      // Payload Nosecone (constant mf)
+      const pStart = startX - payloadW;
+      rCtx.fillStyle = 'rgba(241, 245, 251, 0.16)';
+      rCtx.strokeStyle = '#f1f5fb';
+      rCtx.lineWidth = 1.8;
+      rCtx.beginPath();
+      rCtx.moveTo(pStart, cy - 22);
+      rCtx.lineTo(startX + 16, cy - 10);
+      rCtx.lineTo(startX + 34, cy);
+      rCtx.lineTo(startX + 16, cy + 10);
+      rCtx.lineTo(pStart, cy + 22);
+      rCtx.closePath();
+      rCtx.fill(); rCtx.stroke();
+
+      rCtx.fillStyle = '#f1f5fb';
+      rCtx.fillText('NAVE (m_f)', pStart - 4, cy - 32);
+      rCtx.fillStyle = currentRatio > 200 ? '#f87171' : (rocketMode === 'antimatter' ? '#9ed0ff' : '#f5cd79');
+      rCtx.fillText(`TANQUE PROPELENTE (${currentRatio > 999 ? currentRatio.toExponential(1) : currentRatio.toFixed(1)}× masa seca)`, Math.max(20, plumeX), cy + 40);
+
+      // Logarithmic Mass Scale bar
+      const barY = h - 42, maxBar = w - 64;
+      const pctFuel = Math.min(1, Math.log10(Math.max(1, currentRatio)) / 6);
+      rCtx.fillStyle = 'rgba(255,255,255,0.06)';
+      rCtx.fillRect(32, barY, maxBar, 12);
+      rCtx.fillStyle = currentRatio > 200 ? '#f87171' : (rocketMode === 'antimatter' ? '#6cb4ff' : '#e5a93c');
+      rCtx.fillRect(32, barY, maxBar * pctFuel, 12);
+      rCtx.fillStyle = '#98a6bd';
+      rCtx.fillText('ESCALA LOGARÍTMICA DE MASA (1× → 10⁶×)', 32, barY - 7);
+
+      requestAnimationFrame(drawRocketLab);
+    }
+    drawRocketLab();
+
+    /* ================================================================
+       6. LAB 03 (SLIDE 9): SPECIAL RELATIVITY FLIGHT CYCLE & ABERRATION
+       ================================================================ */
+    const srCanvas = document.getElementById('relLabCanvas');
+    const srCtx = srCanvas.getContext('2d');
+    const srBetaSlider = document.getElementById('sr_betaSlider');
+    let srDestLy = 4.24;
+    let srDestName = 'Próxima Centauri';
+    let srStars = Array.from({ length: 140 }, () => ({
+      theta: Math.random() * Math.PI,
+      phi: Math.random() * Math.PI * 2,
+      r0: 0.4 + Math.random() * 0.6
+    }));
+    let srMissionPhase = 0;
+
+    function setSrDest(ly, name, btn) {
+      srDestLy = ly;
+      srDestName = name;
+      srMissionPhase = 0;
+      btn.parentElement.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      updateSrLab();
+    }
+
+    function updateSrLab() {
+      const pct = Number(srBetaSlider.value);
+      const beta = pct / 100;
+      const gamma = 1 / Math.sqrt(1 - beta * beta);
+      const ek = gamma - 1;
+      const tEarth = beta > 0.001 ? srDestLy / beta : Infinity;
+      const tShip = tEarth / gamma;
+      const doppler = Math.sqrt((1 + beta) / (1 - beta));
+
+      document.getElementById('sr_betaVal').textContent = pct + '% c';
+      document.getElementById('sr_gammaOut').textContent = gamma.toFixed(3);
+      document.getElementById('sr_ekOut').textContent = ek.toFixed(3) + ' mc²';
+      document.getElementById('sr_tEarth').textContent = isFinite(tEarth) ? (tEarth > 500 ? Math.round(tEarth).toLocaleString('es-ES') + ' años' : tEarth.toFixed(2) + ' años') : '∞';
+      document.getElementById('sr_tShip').textContent = isFinite(tShip) ? (tShip > 500 ? Math.round(tShip).toLocaleString('es-ES') + ' años' : tShip.toFixed(2) + ' años') : '∞';
+      document.getElementById('sr_dopplerOut').textContent = `Doppler frontal: ${doppler.toFixed(2)}× f₀`;
+    }
+    srBetaSlider.addEventListener('input', updateSrLab);
+    updateSrLab();
+
+    function drawClock(ctx, cx, cy, r, angle, label, valTxt, col) {
+      ctx.strokeStyle = 'rgba(214,226,245,0.28)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+      for (let t = 0; t < 12; t++) {
+        const a = (t / 12) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * (r - 4), cy + Math.sin(a) * (r - 4));
+        ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = col; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(angle - Math.PI/2) * (r - 7), cy + Math.sin(angle - Math.PI/2) * (r - 7));
+      ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.font = '10.5px "IBM Plex Mono", monospace';
+      ctx.fillText(label, cx - 34, cy + r + 15);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(valTxt, cx - 34, cy + r + 29);
+    }
+
+    function drawRelLab() {
+      const w = srCanvas.width, h = srCanvas.height;
+      srCtx.clearRect(0, 0, w, h);
+
+      const beta = Number(srBetaSlider.value) / 100;
+      const gamma = 1 / Math.sqrt(1 - beta * beta);
+      srMissionPhase = (srMissionPhase + (0.0022 + beta * 0.0045)) % 1;
+
+      const tEarthTot = beta > 0.001 ? srDestLy / beta : 0;
+      const tShipTot = tEarthTot / gamma;
+      const curEarthYrs = srMissionPhase * tEarthTot;
+      const curShipYrs = srMissionPhase * tShipTot;
+
+      // Left: Animated Starfield Viewport with Relativistic Aberration + Doppler
+      const vpW = w * 0.65, cx = vpW / 2, cy = h * 0.45;
+      srCtx.strokeStyle = 'rgba(214,226,245,0.22)';
+      srCtx.beginPath(); srCtx.arc(cx, cy, 126, 0, Math.PI * 2); srCtx.stroke();
+
+      const starFlow = 0.002 + beta * 0.022;
+      srStars.forEach(st => {
+        // Stars flow past ship from front (theta=0) toward rear (theta=pi)
+        st.theta += starFlow * (0.4 + st.r0 * 0.8);
+        if (st.theta > Math.PI) st.theta = 0.04 + Math.random() * 0.15;
+
+        const cosT = Math.cos(st.theta);
+        const cosPrime = (cosT + beta) / (1 + beta * cosT);
+        const thetaPrime = Math.acos(Math.max(-1, Math.min(1, cosPrime)));
+
+        if (thetaPrime <= Math.PI * 0.55) {
+          const rad = (thetaPrime / (Math.PI * 0.55)) * 124;
+          const x = cx + Math.cos(st.phi) * rad;
+          const y = cy + Math.sin(st.phi) * rad;
+          const prevRad = Math.max(0, rad - beta * 14);
+          const px = cx + Math.cos(st.phi) * prevRad;
+          const py = cy + Math.sin(st.phi) * prevRad;
+
+          // Blue-shift in center, amber/red-shift toward edge
+          const col = cosPrime > 0.55
+            ? `rgba(130, 200, 255, ${0.5 + 0.5 * st.r0})`
+            : (cosPrime < 0.0 ? `rgba(248, 130, 100, ${0.45 + 0.4 * st.r0})` : `rgba(235, 240, 250, ${0.45 + 0.4 * st.r0})`);
+
+          srCtx.strokeStyle = col;
+          srCtx.lineWidth = 1.4 + beta * 1.4;
+          srCtx.beginPath();
+          srCtx.moveTo(px, py);
+          srCtx.lineTo(x, y);
+          srCtx.stroke();
+        }
+      });
+
+      // Center heading reticle
+      srCtx.strokeStyle = 'rgba(229,169,60,0.5)';
+      srCtx.beginPath(); srCtx.moveTo(cx - 10, cy); srCtx.lineTo(cx + 10, cy); srCtx.moveTo(cx, cy - 10); srCtx.lineTo(cx, cy + 10); srCtx.stroke();
+
+      // Right Side: Twin Clocks Driven by Live Cycle
+      const clX = w * 0.82;
+      const earthAngle = srMissionPhase * Math.PI * 10;
+      const shipAngle = earthAngle / gamma;
+      const fmtYr = y => beta <= 0.001 ? '0.00 años' : (y > 500 ? Math.round(y).toLocaleString('es-ES') + ' a' : y.toFixed(2) + ' años');
+
+      drawClock(srCtx, clX, 74, 38, earthAngle, 'TIERRA (Δt)', fmtYr(curEarthYrs), '#e5a93c');
+      drawClock(srCtx, clX, 204, 38, shipAngle, 'NAVE (Δτ)', fmtYr(curShipYrs), '#4ade80');
+
+      // Bottom Mission Progress Track
+      const py = h - 32;
+      srCtx.fillStyle = 'rgba(255,255,255,0.08)';
+      srCtx.fillRect(24, py, w - 48, 8);
+      srCtx.fillStyle = '#6cb4ff';
+      srCtx.fillRect(24, py, (w - 48) * srMissionPhase, 8);
+      srCtx.font = '10px "IBM Plex Mono", monospace';
+      srCtx.fillStyle = '#98a6bd';
+      srCtx.fillText(`CICLO DE VIAJE → ${srDestName.toUpperCase()} (${(srMissionPhase * 100).toFixed(0)}%) · RELOJ NAVE ES ${(1/gamma * 100).toFixed(1)}% DEL TERRESTRE`, 24, py - 7);
+
+      requestAnimationFrame(drawRelLab);
+    }
+    drawRelLab();
+
+    /* ================================================================
+       7. LAB 04 (SLIDE 10): 3D ANIMATED ALCUBIERRE WARP TRANSIT CYCLE
+       ================================================================ */
+    const wLabCanvas = document.getElementById('warpLabCanvas');
+    const wlCtx = wLabCanvas.getContext('2d');
+    const wvSlider = document.getElementById('w_vSlider');
+    const wsSlider = document.getElementById('w_sigSlider');
+    let warpPhase = 0;
+    let warpTransit = 0;
+
+    function updateWarpUI() {
+      const W = Number(wvSlider.value);
+      const sig = Number(wsSlider.value);
+      document.getElementById('w_vVal').textContent = W + ' c';
+      document.getElementById('w_sigVal').textContent = sig.toFixed(1);
+
+      const months = (4.24 / W) * 12;
+      document.getElementById('w_proxOut').textContent = months < 1 ? (months * 30).toFixed(1) + ' días' : months.toFixed(2) + ' meses';
+      const uRel = Math.round(W * W * sig * sig);
+      document.getElementById('w_uOut').textContent = uRel.toLocaleString('es-ES') + ' × u₀';
+    }
+    wvSlider.addEventListener('input', updateWarpUI);
+    wsSlider.addEventListener('input', updateWarpUI);
+    updateWarpUI();
+
+    function drawWarpLab() {
+      const w = wLabCanvas.width, h = wLabCanvas.height;
+      wlCtx.clearRect(0, 0, w, h);
+
+      const W = Number(wvSlider.value);
+      const sig = Number(wsSlider.value);
+      const R = 1.15;
+      const flowSpeed = 0.015 + Math.log10(W + 1) * 0.042;
+      warpPhase += flowSpeed;
+      warpTransit = (warpTransit + flowSpeed * 0.045) % 1;
+
+      const amp = Math.min(2.3, 0.55 + Math.log10(W + 1) * 0.78);
+      const cols = 30, rows = 20;
+      const xSpan = 6.6;
+      const dxCell = xSpan / cols;
+      const gridShift = (warpPhase * 0.45) % dxCell; // streaming space-time coordinates
+      const thSigR = Math.tanh(sig * R);
+
+      function fShape(rs) {
+        return (Math.tanh(sig * (rs + R)) - Math.tanh(sig * (rs - R))) / (2 * thSigR);
+      }
+
+      function meshPoint(xCoord, zCoord) {
+        const rs = Math.sqrt(xCoord * xCoord + zCoord * zCoord) + 0.0001;
+        const sechPlus = 1 / Math.cosh(sig * (rs + R));
+        const sechMinus = 1 / Math.cosh(sig * (rs - R));
+        const dfdr = sig * (sechPlus * sechPlus - sechMinus * sechMinus) / (2 * thSigR);
+        // Contraction dip ahead (+x), expansion ridge behind (-x)
+        const theta = (xCoord / rs) * dfdr * amp * 0.42;
+
+        // Isometric projection
+        const sx = w * 0.50 + (xCoord * 56 - zCoord * 26);
+        const sy = h * 0.48 + (xCoord * 15 + zCoord * 26) - theta * 54;
+        return { sx, sy, theta };
+      }
+
+      // Draw longitudinal lines (x direction)
+      for (let iz = 0; iz <= rows; iz++) {
+        const z = (iz / rows - 0.5) * 5.0;
+        wlCtx.beginPath();
+        for (let ix = 0; ix <= cols; ix++) {
+          const x = (ix / cols - 0.5) * xSpan - gridShift;
+          const p = meshPoint(x, z);
+          if (ix === 0) wlCtx.moveTo(p.sx, p.sy);
+          else wlCtx.lineTo(p.sx, p.sy);
+        }
+        wlCtx.strokeStyle = 'rgba(108, 180, 255, 0.30)';
+        wlCtx.lineWidth = 1.05;
+        wlCtx.stroke();
+      }
+
+      // Draw streaming transverse lines (z direction) moving backward through the bubble!
+      for (let ix = 0; ix <= cols; ix++) {
+        const x = (ix / cols - 0.5) * xSpan - gridShift;
+        wlCtx.beginPath();
+        for (let iz = 0; iz <= rows; iz++) {
+          const z = (iz / rows - 0.5) * 5.0;
+          const p = meshPoint(x, z);
+          if (iz === 0) wlCtx.moveTo(p.sx, p.sy);
+          else wlCtx.lineTo(p.sx, p.sy);
+        }
+        wlCtx.strokeStyle = x > 0.25 ? 'rgba(108, 180, 255, 0.62)' : (x < -0.25 ? 'rgba(229, 169, 60, 0.58)' : 'rgba(74, 222, 128, 0.8)');
+        wlCtx.lineWidth = 1.25;
+        wlCtx.stroke();
+      }
+
+      // Animated Casimir Negative-Energy Toroidal Ring orbiting flat bubble (f=1)
+      const cPos = meshPoint(0, 0);
+      const ringN = 20;
+      for (let i = 0; i < ringN; i++) {
+        const a = warpPhase * 1.4 + (i / ringN) * Math.PI * 2;
+        const rx = Math.cos(a) * 0.25;
+        const rz = Math.sin(a) * R * 0.95;
+        const rp = meshPoint(rx, rz);
+        wlCtx.fillStyle = i % 2 === 0 ? 'rgba(108, 180, 255, 0.9)' : 'rgba(229, 169, 60, 0.9)';
+        wlCtx.beginPath(); wlCtx.arc(rp.sx, rp.sy, 2.4 + Math.min(2, sig * 0.25), 0, Math.PI * 2); wlCtx.fill();
+      }
+
+      // Ship calmly floating inside flat center (a_local = 0)
+      wlCtx.fillStyle = '#ffffff';
+      wlCtx.beginPath();
+      wlCtx.moveTo(cPos.sx + 20, cPos.sy + 5);
+      wlCtx.lineTo(cPos.sx - 12, cPos.sy - 9);
+      wlCtx.lineTo(cPos.sx - 6, cPos.sy);
+      wlCtx.lineTo(cPos.sx - 12, cPos.sy + 9);
+      wlCtx.closePath();
+      wlCtx.fill();
+
+      // Top explanatory & bottom warp transit progress bar
+      wlCtx.font = '10.5px "IBM Plex Mono", monospace';
+      wlCtx.fillStyle = '#f5cd79'; wlCtx.fillText('▲ EXPANSIÓN TRASERA (θ > 0)', 18, 22);
+      wlCtx.fillStyle = '#6cb4ff'; wlCtx.fillText('▼ CONTRACCIÓN FRONTAL (θ < 0)', w - 210, 22);
+      wlCtx.fillStyle = '#4ade80'; wlCtx.fillText(`INTERIOR PLANO f=1: 0,00 g`, 18, 38);
+
+      const barY = h - 26;
+      wlCtx.fillStyle = 'rgba(255,255,255,0.08)';
+      wlCtx.fillRect(24, barY, w - 48, 7);
+      wlCtx.fillStyle = '#e5a93c';
+      wlCtx.fillRect(24, barY, (w - 48) * warpTransit, 7);
+      wlCtx.fillStyle = '#98a6bd';
+      wlCtx.fillText(`TRÁNSITO BURBUJA A ${W}c: ${(warpTransit * 4.24).toFixed(2)} / 4.24 al (Próxima Centauri)`, 24, barY - 6);
+
+      requestAnimationFrame(drawWarpLab);
+    }
+    drawWarpLab();
+
+    /* ================================================================
+       8. LAB 05 (SLIDE 11): ANIMATED SCHWARZSCHILD + ACCRETION + LORENTZ
+       ================================================================ */
+    const bhCanvas = document.getElementById('bhLabCanvas');
+    const bhCtx = bhCanvas.getContext('2d');
+    const bhBSlider = document.getElementById('bh_bSlider');
+    const bhMSlider = document.getElementById('bh_mSlider');
+    const bhMagSlider = document.getElementById('bh_magSlider');
+
+    // Accretion disk particles orbiting black hole at Keplerian differential speeds
+    const diskParticles = Array.from({ length: 75 }, () => {
+      const r = 1.7 + Math.random() * 2.6;
+      return {
+        rRatio: r,
+        ang: Math.random() * Math.PI * 2,
+        omega: 0.055 / Math.pow(r, 1.5),
+        size: 1.4 + Math.random() * 1.6
+      };
+    });
+
+    // Animated cosmic protons approaching Lorentz shield
+    const cosmicProtons = Array.from({ length: 9 }, (_, i) => ({
+      t: i / 9,
+      yOff: ((i % 3) - 1) * 12
+    }));
+
+    function updateBhUI() {
+      const bRatio = Number(bhBSlider.value);
+      const mMillions = Number(bhMSlider.value);
+      const B = Number(bhMagSlider.value);
+
+      document.getElementById('bh_bVal').textContent = bRatio.toFixed(2) + ' r_s';
+      document.getElementById('bh_mVal').textContent = mMillions.toFixed(1) + ' × 10⁶ M☉';
+      document.getElementById('bh_magVal').textContent = B.toFixed(1) + ' T';
+
+      const rsKm = 2.95 * mMillions * 1e6;
+      document.getElementById('bh_rsOut').textContent = (rsKm / 1e6).toFixed(1) + 'M km';
+      document.getElementById('bh_rlOut').textContent = (1.48 / B).toFixed(2) + ' m';
+
+      const bCrit = 2.598;
+      const stateEl = document.getElementById('bh_stateOut');
+      const alphaEl = document.getElementById('bh_alphaOut');
+      const critEl = document.getElementById('bh_critLabel');
+
+      if (bRatio <= bCrit) {
+        stateEl.textContent = 'CAPTURADO EN HORIZONTE';
+        stateEl.className = 'readout-num coral';
+        alphaEl.textContent = '∞ (Órbita Espiral)';
+        critEl.textContent = `b ≤ b_crit (${bCrit} r_s)`;
+        critEl.style.color = 'var(--coral)';
+      } else {
+        const u = 1 / bRatio;
+        const alphaRad = 2 * u + (15 * Math.PI / 16) * u * u;
+        const alphaDeg = Math.min(260, alphaRad * 180 / Math.PI);
+        stateEl.textContent = 'DESVIADO (ESCAPA)';
+        stateEl.className = 'readout-num sage';
+        alphaEl.textContent = alphaDeg.toFixed(1) + '°';
+        critEl.textContent = `b > b_crit (${bCrit} r_s)`;
+        critEl.style.color = 'var(--sage)';
+      }
+    }
+    [bhBSlider, bhMSlider, bhMagSlider].forEach(el => el.addEventListener('input', updateBhUI));
+    updateBhUI();
+
+    let rayCycle = 0;
+    function buildPhotonPath(bRat, cx, cy, rsPx) {
+      const absB = Math.abs(bRat);
+      const sign = bRat >= 0 ? -1 : 1;
+      const startX = 24;
+      const startY = cy + sign * absB * rsPx;
+      const pts = [{ x: startX, y: startY }];
+
+      if (absB <= 2.598) {
+        // Capture geodesic spiraling into event horizon r_s
+        const steps = 60;
+        for (let i = 1; i <= steps; i++) {
+          const t = i / steps;
+          const ang = t * Math.PI * (2.2 - absB * 0.45);
+          const curR = (startX < cx ? (cx - startX) * (1 - t) : 0) + absB * rsPx * (1 - t * 0.85);
+          const x = cx - Math.cos(ang * 0.65) * curR * (1 - t * 0.55) - (1 - t) * (cx - startX) * 0.35;
+          const y = cy + sign * Math.sin(t * Math.PI * 0.5 + 0.3) * absB * rsPx * (1 - t);
+          // Smooth spiral interpolation
+          const sx = startX + (cx - startX) * Math.min(1, t * 1.12);
+          const sy = startY + (cy - startY) * (t * t);
+          const swirl = t > 0.55 ? (t - 0.55) * 32 * (1 - t) : 0;
+          pts.push({
+            x: sx - Math.sin((t - 0.5) * 8) * swirl,
+            y: sy + sign * Math.cos((t - 0.5) * 8) * swirl * 0.6
+          });
+        }
+      } else {
+        // Deflected geodesic
+        const u = 1 / absB;
+        const alpha = 2 * u + (15 * Math.PI / 16) * u * u;
+        const bend = Math.min(2.2, alpha);
+        const steps = 68;
+        let px = startX, py = startY, dirX = 1, dirY = 0;
+        for (let i = 1; i <= steps; i++) {
+          const dx = cx - px, dy = cy - py;
+          const dist = Math.hypot(dx, dy);
+          const pull = (rsPx * rsPx * 1.48) / (dist * dist + 240);
+          dirX += (dx / dist) * pull * (1 + bend * 0.42);
+          dirY += (dy / dist) * pull * (1 + bend * 0.42);
+          const len = Math.hypot(dirX, dirY);
+          dirX /= len; dirY /= len;
+          px += dirX * 7.8; py += dirY * 7.8;
+          pts.push({ x: px, y: py });
+        }
+      }
+      return pts;
+    }
+
+    function drawBhLab() {
+      const w = bhCanvas.width, h = bhCanvas.height;
+      bhCtx.clearRect(0, 0, w, h);
+      rayCycle = (rayCycle + 0.014) % 1;
+
+      const cx = w * 0.58, cy = h * 0.49;
+      const rsPx = 28;
+      const rPhPx = 1.5 * rsPx;
+      const bCritPx = 2.598 * rsPx;
+      const bTestRatio = Number(bhBSlider.value);
+      const mMillions = Number(bhMSlider.value);
+      const B = Number(bhMagSlider.value);
+
+      // Accretion disk ambient glow
+      const diskGrad = bhCtx.createRadialGradient(cx, cy, rsPx, cx, cy, rsPx * 4.2);
+      diskGrad.addColorStop(0, 'rgba(229, 169, 60, 0.52)');
+      diskGrad.addColorStop(0.42, 'rgba(229, 110, 40, 0.16)');
+      diskGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      bhCtx.fillStyle = diskGrad;
+      bhCtx.beginPath(); bhCtx.arc(cx, cy, rsPx * 4.2, 0, Math.PI * 2); bhCtx.fill();
+
+      // Orbiting Accretion Disk Particles (Keplerian speed + Doppler asymmetry)
+      const massSpin = 0.6 + mMillions * 0.12;
+      diskParticles.forEach(p => {
+        p.ang += p.omega * massSpin;
+        const x = cx + Math.cos(p.ang) * p.rRatio * rsPx;
+        const y = cy + Math.sin(p.ang) * p.rRatio * rsPx * 0.34;
+        const isFront = Math.sin(p.ang) > 0;
+        const doppler = x < cx ? 1 : 0.45;
+        if (isFront || Math.hypot(x - cx, y - cy) > rsPx * 1.05) {
+          bhCtx.fillStyle = `rgba(255, ${Math.round(150 + 95 * doppler)}, ${Math.round(60 + 130 * doppler)}, ${0.4 + 0.5 * doppler})`;
+          bhCtx.beginPath(); bhCtx.arc(x, y, p.size, 0, Math.PI * 2); bhCtx.fill();
+        }
+      });
+
+      // Photon Sphere (1.5 r_s) & Critical Impact Circle (2.598 r_s)
+      bhCtx.setLineDash([4, 4]);
+      bhCtx.strokeStyle = 'rgba(229, 169, 60, 0.5)';
+      bhCtx.beginPath(); bhCtx.arc(cx, cy, rPhPx, 0, Math.PI * 2); bhCtx.stroke();
+      bhCtx.strokeStyle = 'rgba(248, 113, 113, 0.38)';
+      bhCtx.beginPath(); bhCtx.arc(cx, cy, bCritPx, 0, Math.PI * 2); bhCtx.stroke();
+      bhCtx.setLineDash([]);
+
+      // Trace background rays + Hero test ray with animated traveling photon pulses!
+      const sampleRadii = [1.5, 2.2, 2.8, 3.6, 4.7, -3.2, -4.4];
+      const renderRay = (bRat, isHero, pulseOffset) => {
+        const pts = buildPhotonPath(bRat, cx, cy, rsPx);
+        const captured = Math.abs(bRat) <= 2.598;
+        bhCtx.strokeStyle = isHero
+          ? (captured ? 'rgba(248, 113, 113, 0.85)' : 'rgba(74, 222, 128, 0.85)')
+          : 'rgba(214, 226, 245, 0.18)';
+        bhCtx.lineWidth = isHero ? 2.2 : 1.0;
+        bhCtx.beginPath();
+        pts.forEach((p, idx) => idx === 0 ? bhCtx.moveTo(p.x, p.y) : bhCtx.lineTo(p.x, p.y));
+        bhCtx.stroke();
+
+        // Traveling Photon Packet along geodesic
+        const u = (rayCycle + pulseOffset) % 1;
+        const idxFloat = u * (pts.length - 1);
+        const i0 = Math.floor(idxFloat);
+        const pt = pts[i0];
+        if (pt) {
+          bhCtx.fillStyle = isHero ? (captured ? '#ff8b8b' : '#bbf7d0') : 'rgba(245, 205, 121, 0.7)';
+          bhCtx.beginPath();
+          bhCtx.arc(pt.x, pt.y, isHero ? 4.5 : 2.2, 0, Math.PI * 2);
+          bhCtx.fill();
+
+          if (isHero && captured && u > 0.88) {
+            bhCtx.strokeStyle = 'rgba(248, 113, 113, 0.9)';
+            bhCtx.beginPath(); bhCtx.arc(cx, cy, rsPx + (u - 0.88) * 90, 0, Math.PI * 2); bhCtx.stroke();
+          }
+        }
+      };
+
+      sampleRadii.forEach((r, idx) => renderRay(r, false, idx * 0.14));
+      renderRay(bTestRatio, true, 0);
+
+      // Event Horizon black sphere
+      bhCtx.fillStyle = '#03050a';
+      bhCtx.beginPath(); bhCtx.arc(cx, cy, rsPx, 0, Math.PI * 2); bhCtx.fill();
+      bhCtx.strokeStyle = '#f5cd79'; bhCtx.lineWidth = 1.6;
+      bhCtx.beginPath(); bhCtx.arc(cx, cy, rsPx, 0, Math.PI * 2); bhCtx.stroke();
+
+      // Top explanatory status
+      bhCtx.font = '10.5px "IBM Plex Mono", monospace';
+      bhCtx.fillStyle = bTestRatio <= 2.598 ? '#f87171' : '#4ade80';
+      bhCtx.fillText(
+        bTestRatio <= 2.598
+          ? `FOTÓN CAPTURADO: b=${bTestRatio.toFixed(2)}r_s ≤ 2,598r_s (CAE AL HORIZONTE)`
+          : `FOTÓN DESVIADO POR LENTE GRAVITACIONAL (b=${bTestRatio.toFixed(2)}r_s > 2,598r_s)`,
+        16, 22
+      );
+
+      // Bottom-left: Animated Lorentz Magnetic Shield (cosmic protons deflected by B)
+      const boxX = 14, boxY = h - 104, boxW = 186, boxH = 88;
+      bhCtx.fillStyle = 'rgba(8, 12, 22, 0.90)';
+      bhCtx.strokeStyle = 'rgba(108, 180, 255, 0.38)';
+      bhCtx.fillRect(boxX, boxY, boxW, boxH);
+      bhCtx.strokeRect(boxX, boxY, boxW, boxH);
+
+      bhCtx.fillStyle = '#6cb4ff';
+      bhCtx.font = '9.5px "IBM Plex Mono", monospace';
+      bhCtx.fillText(`ESCUDO LORENTZ (B=${B.toFixed(1)}T)`, boxX + 8, boxY + 15);
+
+      const hullX = boxX + 148, hullY = boxY + 52;
+      // Magnetic barrier arc
+      bhCtx.strokeStyle = 'rgba(108, 180, 255, 0.45)';
+      bhCtx.setLineDash([3, 3]);
+      bhCtx.beginPath(); bhCtx.arc(hullX, hullY, 22, Math.PI * 0.55, Math.PI * 1.45); bhCtx.stroke();
+      bhCtx.setLineDash([]);
+      bhCtx.fillStyle = '#fff';
+      bhCtx.beginPath(); bhCtx.arc(hullX, hullY, 5, 0, Math.PI * 2); bhCtx.fill();
+
+      // Animated incoming cosmic protons curving by Lorentz force F = q(v x B)
+      const deflectStrength = Math.min(1, B / 3.5);
+      cosmicProtons.forEach((p, idx) => {
+        p.t = (p.t + 0.016) % 1;
+        const px = boxX + 10 + p.t * 140;
+        const bend = Math.max(0, p.t - 0.35);
+        const dir = p.yOff >= 0 ? 1 : -1;
+        const py = hullY + p.yOff * 0.5 - dir * bend * bend * (B * 8.5);
+        const clampedY = Math.max(boxY + 22, Math.min(boxY + boxH - 6, py));
+        bhCtx.fillStyle = deflectStrength < 0.45 && p.t > 0.8 ? '#f87171' : '#4ade80';
+        bhCtx.beginPath(); bhCtx.arc(px, clampedY, 2.2, 0, Math.PI * 2); bhCtx.fill();
+      });
+
+      bhCtx.fillStyle = '#f5cd79';
+      bhCtx.fillText('r_s', cx - 8, cy + 4);
+      bhCtx.fillStyle = '#98a6bd';
+      bhCtx.fillText('1,5 r_s (Fotones)', cx + rPhPx + 6, cy - 16);
+
+      requestAnimationFrame(drawBhLab);
+    }
+    drawBhLab();
+
+    updateDeck();
+  </script>
+</body>
+</html>

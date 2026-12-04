@@ -89,6 +89,17 @@ namespace Alcubierre
                 try { scrollDelta = Input.GetAxis("Mouse ScrollWheel"); } catch { }
             }
 
+            // Zoom con Stick Derecho del mando (cuando el puntero virtual esta apagado)
+            bool gpPointerActive = GamepadVirtualCursor.Instance != null && GamepadVirtualCursor.Instance.IsPointerActive;
+            if (!gpPointerActive && GamepadVirtualCursor.Instance != null && GamepadVirtualCursor.Instance.IsGamepadConnected)
+            {
+                Vector2 rStick = GamepadVirtualCursor.Instance.ReadRightStickFiltered();
+                if (Mathf.Abs(rStick.y) > 0.05f)
+                {
+                    scrollDelta += rStick.y * 0.45f * Time.deltaTime;
+                }
+            }
+
             if (Mathf.Abs(scrollDelta) > 0.0001f)
             {
                 // Zoom exponencial proporcional al tamaño actual para suavidad uniforme en cualquier escala
@@ -181,6 +192,18 @@ namespace Alcubierre
                     moveY = Input.GetAxisRaw("Vertical");
                 }
                 catch { }
+            }
+
+            // Paneo en mapa 2D con Stick Izquierdo del mando (cuando el puntero virtual esta apagado)
+            bool gpPointerActive = GamepadVirtualCursor.Instance != null && GamepadVirtualCursor.Instance.IsPointerActive;
+            if (!gpPointerActive && GamepadVirtualCursor.Instance != null && GamepadVirtualCursor.Instance.IsGamepadConnected)
+            {
+                Vector2 lStick = GamepadVirtualCursor.Instance.ReadLeftStickFiltered();
+                if (lStick.sqrMagnitude > 0.001f)
+                {
+                    moveX += lStick.x;
+                    moveY += lStick.y;
+                }
             }
 
             if (Mathf.Abs(moveX) > 0.05f || Mathf.Abs(moveY) > 0.05f)

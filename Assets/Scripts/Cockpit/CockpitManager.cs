@@ -523,12 +523,25 @@ namespace Alcubierre.Cockpit
                 if (Keyboard.current.eKey.isPressed) keyTurn += 1f;
             }
 
+            // Control de camara con Stick Derecho del mando (Xbox / PlayStation) cuando el puntero virtual esta apagado
+            Vector2 gpLook = Vector2.zero;
+            bool gpPointerActive = GamepadVirtualCursor.Instance != null && GamepadVirtualCursor.Instance.IsPointerActive;
+            if (!gpPointerActive && GamepadVirtualCursor.Instance != null && GamepadVirtualCursor.Instance.IsGamepadConnected)
+            {
+                gpLook = GamepadVirtualCursor.Instance.ReadRightStickFiltered();
+            }
+
             if (explorationMode == ShipExplorationMode.SeatedPilot)
             {
                 if (shouldRotate && mouseDelta.sqrMagnitude > 0.0001f)
                 {
                     currentYaw = Mathf.Clamp(currentYaw + mouseDelta.x * mouseSensitivity, -yawLimit, yawLimit);
                     currentPitch = Mathf.Clamp(currentPitch - mouseDelta.y * mouseSensitivity, -pitchLimit * 0.8f, pitchLimit);
+                }
+                else if (gpLook.sqrMagnitude > 0.001f)
+                {
+                    currentYaw = Mathf.Clamp(currentYaw + gpLook.x * 110f * Time.deltaTime, -yawLimit, yawLimit);
+                    currentPitch = Mathf.Clamp(currentPitch - gpLook.y * 85f * Time.deltaTime, -pitchLimit * 0.8f, pitchLimit);
                 }
                 else if (!shouldRotate)
                 {
@@ -542,6 +555,11 @@ namespace Alcubierre.Cockpit
                 {
                     currentYaw += mouseDelta.x * mouseSensitivity;
                     currentPitch = Mathf.Clamp(currentPitch - mouseDelta.y * mouseSensitivity, -75f, 75f);
+                }
+                if (gpLook.sqrMagnitude > 0.001f)
+                {
+                    currentYaw += gpLook.x * 125f * Time.deltaTime;
+                    currentPitch = Mathf.Clamp(currentPitch - gpLook.y * 95f * Time.deltaTime, -75f, 75f);
                 }
                 if (Mathf.Abs(keyTurn) > 0.01f)
                 {
@@ -674,6 +692,23 @@ namespace Alcubierre.Cockpit
                     moveZ = Input.GetAxisRaw("Vertical");
                 }
                 catch { }
+            }
+
+            // Movimiento autonomo con Stick Izquierdo del mando (y RB/LB para subir/bajar en EVA)
+            bool gpPointerActive = GamepadVirtualCursor.Instance != null && GamepadVirtualCursor.Instance.IsPointerActive;
+            if (!gpPointerActive && GamepadVirtualCursor.Instance != null && GamepadVirtualCursor.Instance.IsGamepadConnected)
+            {
+                Vector2 lStick = GamepadVirtualCursor.Instance.ReadLeftStickFiltered();
+                if (lStick.sqrMagnitude > 0.001f)
+                {
+                    moveX += lStick.x;
+                    moveZ += lStick.y;
+                }
+                if (Gamepad.current != null)
+                {
+                    if (Gamepad.current.rightShoulder.isPressed) moveY += 1f;
+                    if (Gamepad.current.leftShoulder.isPressed) moveY -= 1f;
+                }
             }
 
             bool hasKeyWalk = Mathf.Abs(moveX) >= 0.01f || Mathf.Abs(moveZ) >= 0.01f || Mathf.Abs(moveY) >= 0.01f;

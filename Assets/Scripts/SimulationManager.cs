@@ -216,6 +216,12 @@ namespace Alcubierre
             cockpitManager = cockpitObj.AddComponent<CockpitManager>();
             cockpitManager.SetCockpitMode(selectedPropulsion);
 
+            // 3b. Inicializar Soporte Universal de Mando (Xbox / PlayStation + Puntero Virtual)
+            if (GetComponent<GamepadVirtualCursor>() == null)
+            {
+                gameObject.AddComponent<GamepadVirtualCursor>();
+            }
+
             // 4. Configurar misión precalibrada inicial (Simulación 1: Luna Química)
             ApplyPresetConfiguration(1);
             DrawView();
@@ -558,6 +564,148 @@ namespace Alcubierre
                     if (currentUIState == SimulationUIState.MainMenu) StartCustomSimulation();
                     else if (currentUIState == SimulationUIState.PreFlightChecklist) StartLaunchCountdown();
                     else if (!isFlying) StartFlight();
+                }
+            }
+
+            HandleGamepadShortcuts();
+        }
+
+        private void HandleGamepadShortcuts()
+        {
+            GamepadVirtualCursor gvc = GamepadVirtualCursor.Instance;
+            if (gvc != null)
+            {
+                gvc.SetMenuContext(currentUIState != SimulationUIState.InFlight);
+            }
+
+            Gamepad gp = Gamepad.current;
+            if (gp == null) return;
+
+            bool pointerActive = gvc != null && gvc.IsPointerActive;
+
+            // B / Circulo: Volver, cerrar consola o pausar/reanudar (equivalente a ESC)
+            if (gp.buttonEast.wasPressedThisFrame)
+            {
+                if (isInspectingDashboard)
+                {
+                    isInspectingDashboard = false;
+                    if (cockpitManager != null) cockpitManager.LookForward();
+                }
+                else if (currentUIState == SimulationUIState.PreFlightChecklist)
+                {
+                    currentUIState = SimulationUIState.MainMenu;
+                }
+                else if (currentUIState == SimulationUIState.InFlight)
+                {
+                    currentUIState = SimulationUIState.Paused;
+                    isPaused = true;
+                }
+                else if (currentUIState == SimulationUIState.Paused)
+                {
+                    currentUIState = SimulationUIState.InFlight;
+                    isPaused = false;
+                }
+            }
+
+            // Start / Options: Pausar / Reanudar vuelo (equivalente a Espacio)
+            if (gp.startButton.wasPressedThisFrame)
+            {
+                if (currentUIState == SimulationUIState.InFlight)
+                {
+                    currentUIState = SimulationUIState.Paused;
+                    isPaused = true;
+                }
+                else if (currentUIState == SimulationUIState.Paused)
+                {
+                    currentUIState = SimulationUIState.InFlight;
+                    isPaused = false;
+                }
+                else if (currentUIState == SimulationUIState.MainMenu)
+                {
+                    StartCustomSimulation();
+                }
+                else if (currentUIState == SimulationUIState.PreFlightChecklist)
+                {
+                    StartLaunchCountdown();
+                }
+            }
+
+            // Select / Share: Reiniciar mision en Tierra (equivalente a R)
+            if (gp.selectButton.wasPressedThisFrame && currentUIState == SimulationUIState.InFlight)
+            {
+                ResetToEarth();
+            }
+
+            // X / Cuadrado: Alternar Cabina 3D <-> Mapa Tactico 2D (equivalente a V)
+            if (gp.buttonWest.wasPressedThisFrame && currentUIState == SimulationUIState.InFlight)
+            {
+                TogglePerspective();
+            }
+
+            // Y / Triangulo: Salir a EVA / Subir a la Nave (equivalente a F)
+            if (gp.buttonNorth.wasPressedThisFrame && currentPerspective == ViewPerspective.CockpitPOV3D && currentUIState == SimulationUIState.InFlight)
+            {
+                if (cockpitManager != null) cockpitManager.ToggleDisembark();
+            }
+
+            // L3 (clic stick izquierdo): Alternar caminar interior / piloto sentado (equivalente a M)
+            if (gp.leftStickButton.wasPressedThisFrame && currentPerspective == ViewPerspective.CockpitPOV3D && currentUIState == SimulationUIState.InFlight)
+            {
+                if (cockpitManager != null) cockpitManager.ToggleMoveMode();
+            }
+
+            // R3 (clic stick derecho): Inspeccionar consola de cabina (equivalente a I)
+            if (gp.rightStickButton.wasPressedThisFrame && currentPerspective == ViewPerspective.CockpitPOV3D && currentUIState == SimulationUIState.InFlight)
+            {
+                isInspectingDashboard = !isInspectingDashboard;
+                if (cockpitManager != null)
+                {
+                    if (isInspectingDashboard) cockpitManager.LookAtDashboard();
+                    else cockpitManager.LookForward();
+                }
+            }
+
+            // Controles exclusivos de vuelo cuando el puntero virtual ("puntico") esta desactivado
+            if (!pointerActive && currentUIState == SimulationUIState.InFlight)
+            {
+                // D-Pad Arriba: Alternar Piloto Automatico / Manual (equivalente a P)
+                if (gp.dpad.up.wasPressedThisFrame)
+                {
+                    isAutopilotEnabled = !isAutopilotEnabled;
+                }
+
+                // D-Pad Izquierda / Derecha: Disminuir / Aumentar escala temporal
+                if (gp.dpad.right.wasPressedThisFrame)
+                {
+                    timeWarpMultiplier = Math.Min(1e9, timeWarpMultiplier < 1.0 ? 1.0 : timeWarpMultiplier * 10.0);
+                }
+                else if (gp.dpad.left.wasPressedThisFrame)
+                {
+                    timeWarpMultiplier = Math.Max(0.1, timeWarpMultiplier <= 1.0 ? 0.1 : timeWarpMultiplier / 10.0);
+                }
+
+                // A / Cruz (sin puntero): Iniciar vuelo si aun no ha despegado
+                if (gp.buttonSouth.wasPressedThisFrame && !isFlying)
+                {
+                    StartFlight();
+                }
+
+                // Direccion manual y empuje con Stick Izquierdo + RT/LB cuando el Piloto Automatico esta apagado
+                if (!isAutopilotEnabled && isFlying && !isPaused && (cockpitManager == null || !cockpitManager.IsFreeMoving))
+                {
+                    Vector2 lStick = gvc != null ? gvc.ReadLeftStickFiltered() : Vector2.zero;
+                    if (lStick.sqrMagnitude > 0.001f)
+                    {
+                        ApplyManualSteer(lStick.x * 32f * Time.deltaTime, lStick.y * 26f * Time.deltaTime);
+                    }
+                    if (gp.rightTrigger.ReadValue() > 0.25f)
+                    {
+                        manualThrottlePct = Mathf.Clamp(manualThrottlePct + 50f * gp.rightTrigger.ReadValue() * Time.deltaTime, -100f, 180f);
+                    }
+                    if (gp.leftShoulder.isPressed)
+                    {
+                        manualThrottlePct = Mathf.Clamp(manualThrottlePct - 50f * Time.deltaTime, -100f, 180f);
+                    }
                 }
             }
         }
