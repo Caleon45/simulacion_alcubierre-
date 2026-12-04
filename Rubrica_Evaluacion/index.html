@@ -1,0 +1,1386 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rúbrica de Evaluación — Simulador Alcubierre</title>
+  <style>
+    :root {
+      --navy: #0b162c;
+      --navy-mid: #16294a;
+      --gold: #c98a1d;
+      --border: #1e293b;
+      --bg-page: #0b101b;
+      --sheet-bg: #ffffff;
+      --ink: #0f172a;
+      --muted: #475569;
+      --sage: #15803d;
+      --font-sans: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+      --font-mono: 'Cascadia Mono', 'Consolas', monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background:
+        radial-gradient(circle at 18% 12%, rgba(56, 139, 253, 0.12), transparent 40%),
+        radial-gradient(circle at 84% 86%, rgba(201, 138, 29, 0.10), transparent 40%),
+        var(--bg-page);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      padding: 18px 14px 44px 14px;
+      min-height: 100vh;
+    }
+
+    /* Top Control Toolbar (hidden on print) */
+    .toolbar {
+      max-width: 1040px;
+      margin: 0 auto 14px auto;
+      padding: 10px 14px;
+      background: rgba(11, 22, 44, 0.94);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      color: #f1f5f9;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+    }
+
+    .toolbar-title {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      letter-spacing: 0.05em;
+    }
+    .toolbar-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #4ade80;
+      box-shadow: 0 0 8px #4ade80;
+      flex-shrink: 0;
+    }
+
+    .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .t-btn {
+      padding: 8px 12px;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      background: rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .t-btn:hover { background: rgba(255, 255, 255, 0.16); border-color: #f5cd79; }
+    .t-btn.primary {
+      background: #c98a1d;
+      border-color: #f5cd79;
+      color: #fff;
+      font-weight: 700;
+    }
+    .t-btn.primary:hover { background: #b17715; }
+    .t-btn.seal-btn {
+      background: rgba(21, 128, 61, 0.35);
+      border-color: #4ade80;
+      color: #dcfce7;
+      font-weight: 600;
+    }
+
+    /* Main Sheet */
+    .sheet {
+      max-width: 1040px;
+      margin: 0 auto;
+      background: var(--sheet-bg);
+      border-radius: 4px;
+      padding: 24px 26px 28px 26px;
+      box-shadow: 0 22px 55px rgba(0, 0, 0, 0.55);
+      position: relative;
+    }
+
+    .sheet-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      background: linear-gradient(135deg, #0b162c 0%, #152849 100%);
+      color: #ffffff;
+      border-radius: 3px;
+      margin-bottom: 14px;
+      border-bottom: 3px solid var(--gold);
+    }
+    .banner-left .kicker {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      color: #f5cd79;
+      text-transform: uppercase;
+      margin-bottom: 3px;
+    }
+    .banner-left h1 {
+      font-size: 17.5px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .banner-right {
+      text-align: right;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: #cbd5e1;
+      line-height: 1.45;
+      flex-shrink: 0;
+    }
+    .banner-right strong { color: #86efac; }
+
+    /* Form Tables */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 14px;
+      font-size: 12.5px;
+    }
+
+    th, td {
+      border: 1.4px solid var(--border);
+      padding: 6px 8px;
+      vertical-align: middle;
+    }
+
+    /* Top Metadata + Final Grades Table */
+    .meta-table td.lbl {
+      width: 125px;
+      font-weight: 700;
+      text-align: right;
+      background: #f8fafc;
+      font-size: 11.5px;
+      letter-spacing: 0.03em;
+      color: var(--navy);
+    }
+    .meta-table td.inp { padding: 2px 6px; }
+    .meta-table input[type="text"],
+    .meta-table input[type="date"] {
+      width: 100%;
+      border: none;
+      outline: none;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+      background: transparent;
+      padding: 5px 4px;
+    }
+    .meta-table input:focus { background: #f1f5f9; border-radius: 2px; }
+
+    .final-hdr {
+      background: var(--navy) !important;
+      color: #ffffff !important;
+      text-align: center;
+      font-weight: 700;
+      font-size: 11.5px;
+      letter-spacing: 0.04em;
+      width: 195px;
+    }
+    .final-score-cell {
+      text-align: center;
+      font-family: var(--font-mono);
+      font-size: 30px;
+      font-weight: 800;
+      color: var(--navy);
+      background: #f8fafc;
+      letter-spacing: -0.02em;
+    }
+    .final-score-cell.pass { color: #15803d; background: #f0fdf4; }
+    .final-score-cell.warn { color: #b45309; background: #fffbeb; }
+    .final-score-cell.fail { color: #b91c1c; background: #fef2f2; }
+
+    /* Mobile Final Scores Bar (shown only on mobile <= 820px so layout never breaks) */
+    .mobile-totals {
+      display: none;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .mobile-total-box {
+      border: 1.5px solid var(--border);
+      border-radius: 3px;
+      overflow: hidden;
+      text-align: center;
+    }
+    .mobile-total-box .mh {
+      background: var(--navy);
+      color: #fff;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 5px;
+      letter-spacing: 0.04em;
+    }
+    .mobile-total-box .mv {
+      font-family: var(--font-mono);
+      font-size: 24px;
+      font-weight: 800;
+      padding: 8px;
+      background: #f8fafc;
+      color: var(--navy);
+    }
+
+    /* Rubric Section Tables */
+    .rubric-table thead th {
+      background: #f1f5f9;
+      color: var(--navy);
+      font-weight: 800;
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      text-align: center;
+      padding: 7px 6px;
+    }
+    .rubric-table thead th.section-title {
+      background: var(--navy);
+      color: #ffffff;
+      text-align: center;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+    }
+
+    .col-num { width: 40px; text-align: center; font-weight: 700; color: var(--navy); }
+    .col-crit { width: 175px; font-weight: 700; color: var(--navy); }
+    .col-desc { color: #1e293b; line-height: 1.38; }
+    .col-pct { width: 56px; text-align: center; font-weight: 700; font-family: var(--font-mono); color: var(--navy-mid); }
+    .col-nota { width: 82px; text-align: center; padding: 3px !important; background: #fffdf5; }
+    .col-valor { width: 76px; text-align: center; font-family: var(--font-mono); font-weight: 700; color: var(--navy); background: #f8fafc; }
+    .col-obs { width: 220px; padding: 3px 5px !important; }
+
+    .nota-input {
+      width: 100%;
+      border: 1px solid #cbd5e1;
+      border-radius: 3px;
+      padding: 6px 4px;
+      text-align: center;
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--navy);
+      background: #ffffff;
+      outline: none;
+    }
+    .nota-input:focus {
+      border-color: var(--gold);
+      box-shadow: 0 0 0 2px rgba(201, 138, 29, 0.22);
+    }
+
+    .obs-input {
+      width: 100%;
+      min-height: 38px;
+      border: none;
+      resize: vertical;
+      outline: none;
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      color: var(--ink);
+      background: transparent;
+      padding: 3px 4px;
+      line-height: 1.32;
+    }
+    .obs-input:focus { background: #f8fafc; }
+
+    .subtotal-row td {
+      background: #eef2f7;
+      font-weight: 700;
+      font-size: 11.5px;
+      color: var(--navy);
+    }
+
+    /* Judges & Simulation Seal Footer */
+    .footer-table th {
+      background: var(--navy);
+      color: #ffffff;
+      font-size: 11.5px;
+      letter-spacing: 0.06em;
+      padding: 6px 8px;
+      text-align: center;
+    }
+
+    .judges-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      padding: 8px 6px;
+    }
+    .judge-box {
+      border: 1px dashed #cbd5e1;
+      border-radius: 3px;
+      padding: 8px 10px;
+      text-align: center;
+    }
+    .judge-box label {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-weight: 700;
+    }
+    .judge-box input {
+      width: 100%;
+      border: none;
+      border-bottom: 1px solid #94a3b8;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px;
+      outline: none;
+      color: var(--ink);
+    }
+
+    .signature-seal-cell {
+      width: 310px;
+      padding: 10px 14px !important;
+      vertical-align: middle;
+      background: #fcfdff;
+    }
+
+    .seal-wrapper {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .seal-wrapper.hidden {
+      opacity: 0.12;
+      filter: grayscale(1);
+      transform: scale(0.95);
+    }
+
+    .seal-svg {
+      width: 96px;
+      height: 96px;
+      flex-shrink: 0;
+      transform: rotate(-8deg);
+    }
+
+    .seal-details {
+      font-family: var(--font-mono);
+      font-size: 9.8px;
+      color: var(--navy);
+      line-height: 1.45;
+      text-align: left;
+    }
+    .seal-details .seal-title {
+      font-weight: 800;
+      font-size: 10.5px;
+      color: #0f3d2e;
+      border-bottom: 1px solid #86efac;
+      padding-bottom: 2px;
+      margin-bottom: 4px;
+    }
+    .sig-line {
+      margin-top: 8px;
+      border-top: 1px solid #64748b;
+      padding-top: 3px;
+      font-size: 10px;
+      text-align: center;
+      color: var(--muted);
+      font-family: var(--font-mono);
+    }
+
+    .verification-strip {
+      margin-top: 10px;
+      padding: 7px 12px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      border-left: 4px solid #15803d;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--navy-mid);
+    }
+
+    /* Toast feedback */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 99;
+      background: #0b162c;
+      color: #dcfce7;
+      border: 1px solid #4ade80;
+      padding: 10px 16px;
+      border-radius: 5px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: all 0.25s ease;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    /* ================================================================
+       RESPONSIVE MOBILE LAYOUT (<= 820px) — PRESERVES FULL STRUCTURE
+       ================================================================ */
+    @media (max-width: 820px) {
+      body { padding: 10px 8px 36px 8px; }
+      .toolbar { padding: 10px; gap: 8px; }
+      .toolbar-actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+      .t-btn { font-size: 11px; padding: 9px 6px; text-align: center; }
+
+      .sheet { padding: 14px 12px 18px 12px; }
+      .sheet-banner { flex-direction: column; align-items: flex-start; padding: 11px 12px; }
+      .banner-left h1 { font-size: 15.5px; }
+      .banner-right { text-align: left; }
+
+      /* Hide desktop rowspan score columns on mobile and use crisp mobile-totals grid */
+      .meta-table .final-hdr,
+      .meta-table .final-score-cell { display: none; }
+      .mobile-totals { display: grid; }
+
+      .meta-table td.lbl { width: 98px; font-size: 10.5px; padding: 6px 5px; }
+      .meta-table input[type="text"],
+      .meta-table input[type="date"] { font-size: 16px; }
+
+      /* Convert 7-column rubric rows into structured, non-overflowing grid blocks */
+      .rubric-table, .rubric-table tbody, .rubric-table tr, .rubric-table td {
+        display: block;
+        width: 100% !important;
+      }
+      .rubric-table thead { display: block; }
+      .rubric-table thead tr { display: block; }
+      .rubric-table thead th:not(.section-title) { display: none; }
+      .rubric-table thead th.section-title { display: block; width: 100%; padding: 9px; font-size: 12px; }
+
+      .rubric-table tbody tr {
+        display: grid;
+        grid-template-columns: 44px 1fr 56px;
+        grid-template-areas:
+          "num crit pct"
+          "desc desc desc"
+          "nota val obs";
+        border: 1.4px solid var(--border);
+        margin-bottom: 10px;
+        border-radius: 3px;
+        overflow: hidden;
+        background: #fff;
+      }
+      .rubric-table tbody tr td {
+        border: none;
+        border-bottom: 1px solid #e2e8f0;
+        padding: 7px 8px !important;
+      }
+      .col-num { grid-area: num; background: #f1f5f9; border-right: 1px solid #cbd5e1 !important; display: flex !important; align-items: center; justify-content: center; }
+      .col-crit { grid-area: crit; background: #f8fafc; font-size: 13px; display: flex !important; align-items: center; }
+      .col-pct { grid-area: pct; background: #f1f5f9; border-left: 1px solid #cbd5e1 !important; display: flex !important; align-items: center; justify-content: center; }
+      .col-desc { grid-area: desc; font-size: 12.5px; background: #ffffff; }
+      .col-nota { grid-area: nota; background: #fffdf5; border-bottom: none !important; border-right: 1px solid #cbd5e1 !important; }
+      .col-valor { grid-area: val; background: #f8fafc; border-bottom: none !important; border-right: 1px solid #cbd5e1 !important; display: flex !important; flex-direction: column; justify-content: center; }
+      .col-obs { grid-area: obs; border-bottom: none !important; }
+
+      .col-nota::before { content: "NOTA"; display: block; font-size: 9px; font-weight: 700; color: var(--muted); font-family: var(--font-mono); margin-bottom: 3px; }
+      .col-valor::before { content: "VALOR"; display: block; font-size: 9px; font-weight: 700; color: var(--muted); font-family: var(--font-mono); margin-bottom: 2px; }
+      .col-obs::before { content: "OBSERVACIONES"; display: block; font-size: 9px; font-weight: 700; color: var(--muted); font-family: var(--font-mono); margin-bottom: 2px; }
+
+      .nota-input { font-size: 16px; padding: 7px 2px; }
+      .obs-input { font-size: 14px; min-height: 36px; }
+
+      .rubric-table tbody tr.subtotal-row {
+        grid-template-columns: 1fr 80px;
+        grid-template-areas:
+          "lbl val"
+          "st st";
+        background: #eef2f7;
+      }
+      .subtotal-row td:nth-child(1) { grid-area: lbl; text-align: left !important; }
+      .subtotal-row td:nth-child(2),
+      .subtotal-row td:nth-child(3) { display: none !important; }
+      .subtotal-row td:nth-child(4) { grid-area: val; display: flex !important; align-items: center; justify-content: center; }
+      .subtotal-row td:nth-child(5) { grid-area: st; border-bottom: none !important; }
+
+      /* Footer Table Mobile Stack */
+      .footer-table, .footer-table tbody, .footer-table tr, .footer-table td {
+        display: block;
+        width: 100% !important;
+      }
+      .footer-table thead { display: none; }
+      .judges-grid { grid-template-columns: 1fr; }
+      .judge-box input { font-size: 15px; }
+      .signature-seal-cell { border-top: none; }
+    }
+
+    @media print {
+      body { background: #ffffff !important; padding: 0 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .toolbar, .toast, .mobile-totals { display: none !important; }
+      .sheet { box-shadow: none !important; padding: 8px 10px !important; max-width: 100% !important; }
+      .nota-input { border: none !important; background: transparent !important; }
+      .obs-input { resize: none !important; }
+      .rubric-table, .footer-table { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Interactive Toolbar -->
+  <div class="toolbar">
+    <div class="toolbar-title">
+      <span class="toolbar-dot"></span>
+      <span>RÚBRICA INTERACTIVA · ESCALA 0.0 – 5.0 (CÁLCULO Y PDF OFFLINE)</span>
+    </div>
+    <div class="toolbar-actions">
+      <button class="t-btn seal-btn" id="toggleSealBtn" onclick="toggleSeal()">✔ Sello Simulación: ACTIVO</button>
+      <button class="t-btn" onclick="fillMaxDemo()">★ Demo 5.0</button>
+      <button class="t-btn" onclick="clearForm()">↺ Limpiar</button>
+      <button class="t-btn primary" onclick="exportDirectPDF()">⬇ Guardar como PDF</button>
+      <button class="t-btn" onclick="window.print()">⎙ Imprimir</button>
+    </div>
+  </div>
+
+  <!-- Printable & Responsive Rubric Sheet -->
+  <div class="sheet" id="rubricSheet">
+
+    <div class="sheet-banner">
+      <div class="banner-left">
+        <div class="kicker">EVALUACIÓN DE PROYECTO · ENTORNOS Y SIMULACIÓN</div>
+        <h1>Rúbrica Oficial — Simulador de Propulsión Espacial y Métrica de Alcubierre</h1>
+      </div>
+      <div class="banner-right">
+        <div>MOTOR: <strong>Unity 6 (6000.3.24f1)</strong></div>
+        <div>FÍSICA: <strong>0% RigidBody · 5 Simulaciones</strong></div>
+      </div>
+    </div>
+
+    <!-- Mobile Final Grades Summary (Only shown on small screens) -->
+    <div class="mobile-totals">
+      <div class="mobile-total-box">
+        <div class="mh">NOTA FINAL GRUPAL</div>
+        <div class="mv" id="mTotalGrupal">0.0</div>
+      </div>
+      <div class="mobile-total-box">
+        <div class="mh">NOTA FINAL INDIVIDUAL</div>
+        <div class="mv" id="mTotalIndividual">0.0</div>
+      </div>
+    </div>
+
+    <!-- Top Metadata & Final Grades Table -->
+    <table class="meta-table">
+      <tr>
+        <td class="lbl">NOMBRE:</td>
+        <td class="inp"><input type="text" id="f_nombre" placeholder="Nombre completo del estudiante evaluado..." data-save /></td>
+        <td class="final-hdr">NOTA FINAL GRUPAL</td>
+        <td class="final-hdr">NOTA FINAL INDIVIDUAL</td>
+      </tr>
+      <tr>
+        <td class="lbl">GRUPO:</td>
+        <td class="inp"><input type="text" id="f_grupo" placeholder="Integrantes / Número de grupo..." data-save /></td>
+        <td class="final-score-cell" id="totalGrupal" rowspan="4">0.0</td>
+        <td class="final-score-cell" id="totalIndividual" rowspan="4">0.0</td>
+      </tr>
+      <tr>
+        <td class="lbl">ASIGNATURA:</td>
+        <td class="inp"><input type="text" id="f_asignatura" value="Entornos y Simulación" data-save /></td>
+      </tr>
+      <tr>
+        <td class="lbl">FECHA:</td>
+        <td class="inp"><input type="date" id="f_fecha" data-save /></td>
+      </tr>
+      <tr>
+        <td class="lbl">TRABAJO:</td>
+        <td class="inp"><input type="text" id="f_trabajo" value="Simulador de Propulsión Espacial y Métrica de Alcubierre" data-save /></td>
+      </tr>
+    </table>
+
+    <!-- Table 1: DATOS INDIVIDUALES -->
+    <table class="rubric-table" id="indivTable">
+      <thead>
+        <tr>
+          <th class="section-title" colspan="3">DATOS INDIVIDUALES</th>
+          <th>%</th>
+          <th>NOTA</th>
+          <th>VALOR</th>
+          <th>OBSERVACIONES</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr data-group="indiv" data-weight="0.25">
+          <td class="col-num">1</td>
+          <td class="col-crit">Claridad en la sustentación</td>
+          <td class="col-desc">Explica el proyecto de manera clara, ordenada y segura, demostrando dominio total del tema.</td>
+          <td class="col-pct">25%</td>
+          <td class="col-nota"><input type="number" inputmode="decimal" class="nota-input" id="n_i1" min="0" max="5" step="0.1" placeholder="0.0" data-save /></td>
+          <td class="col-valor" id="v_i1">0.00</td>
+          <td class="col-obs"><textarea class="obs-input" id="o_i1" placeholder="Observaciones..." data-save></textarea></td>
+        </tr>
+        <tr data-group="indiv" data-weight="0.20">
+          <td class="col-num">2</td>
+          <td class="col-crit">Explicación del funcionamiento en Unity</td>
+          <td class="col-desc">Describe correctamente el funcionamiento de la aplicación, escenas, menús y mecánicas implementadas a través de 5 simulaciones integradas.</td>
+          <td class="col-pct">20%</td>
+          <td class="col-nota"><input type="number" inputmode="decimal" class="nota-input" id="n_i2" min="0" max="5" step="0.1" placeholder="0.0" data-save /></td>
+          <td class="col-valor" id="v_i2">0.00</td>
+          <td class="col-obs"><textarea class="obs-input" id="o_i2" placeholder="Observaciones..." data-save></textarea></td>
+        </tr>
+        <tr data-group="indiv" data-weight="0.15">
+          <td class="col-num">3</td>
+          <td class="col-crit">Sustentación del entorno 3D y movilidad</td>
+          <td class="col-desc">Explica adecuadamente el diseño del entorno 3D y la movilidad dentro de la aplicación.</td>
+          <td class="col-pct">15%</td>
+          <td class="col-nota"><input type="number" inputmode="decimal" class="nota-input" id="n_i3" min="0" max="5" step="0.1" placeholder="0.0" data-save /></td>
+          <td class="col-valor" id="v_i3">0.00</td>
+          <td class="col-obs"><textarea class="obs-input" id="o_i3" placeholder="Observaciones..." data-save></textarea></td>
+        </tr>
+        <tr data-group="indiv" data-weight="0.40">
+          <td class="col-num">4</td>
+          <td class="col-crit">Explicación física de las simulaciones</td>
+          <td class="col-desc">Sustenta correctamente la aplicación matemática y física de las 5 simulaciones planteadas, demostrando conocimiento técnico.</td>
+          <td class="col-pct">40%</td>
+          <td class="col-nota"><input type="number" inputmode="decimal" class="nota-input" id="n_i4" min="0" max="5" step="0.1" placeholder="0.0" data-save /></td>
+          <td class="col-valor" id="v_i4">0.00</td>
+          <td class="col-obs"><textarea class="obs-input" id="o_i4" placeholder="Observaciones..." data-save></textarea></td>
+        </tr>
+        <tr class="subtotal-row">
+          <td colspan="3" style="text-align:right;">TOTAL PONDERADO INDIVIDUAL:</td>
+          <td style="text-align:center;">100%</td>
+          <td style="text-align:center;">—</td>
+          <td style="text-align:center; font-family:var(--font-mono);" id="subIndiv">0.00</td>
+          <td id="statusIndiv" style="font-family:var(--font-mono); font-size:10.5px;">Pendiente de calificación</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <!-- Table 2: DATOS GRUPALES -->
+    <table class="rubric-table" id="groupTable">
+      <thead>
+        <tr>
+          <th class="section-title" colspan="3">DATOS GRUPALES</th>
+          <th>%</th>
+          <th>NOTA</th>
+          <th>VALOR</th>
+          <th>OBSERVACIONES</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr data-group="group" data-weight="0.15">
+          <td class="col-num">1</td>
+          <td class="col-crit">Desarrollo Aplicación Exportada</td>
+          <td class="col-desc">La aplicación presenta excelente funcionamiento, organización de escenas, recursos en su construcción final.</td>
+          <td class="col-pct">15%</td>
+          <td class="col-nota"><input type="number" inputmode="decimal" class="nota-input" id="n_g1" min="0" max="5" step="0.1" placeholder="0.0" data-save /></td>
+          <td class="col-valor" id="v_g1">0.00</td>
+          <td class="col-obs"><textarea class="obs-input" id="o_g1" placeholder="Observaciones..." data-save></textarea></td>
+        </tr>
+        <tr data-group="group" data-weight="0.25">
+          <td class="col-num">2</td>
+          <td class="col-crit">Creación e integración del entorno 3D</td>
+          <td class="col-desc">El entorno 3D es completo, coherente, funcional y aporta a la experiencia del usuario.</td>
+          <td class="col-pct">25%</td>
+          <td class="col-nota"><input type="number" inputmode="decimal" class="nota-input" id="n_g2" min="0" max="5" step="0.1" placeholder="0.0" data-save /></td>
+          <td class="col-valor" id="v_g2">0.00</td>
+          <td class="col-obs"><textarea class="obs-input" id="o_g2" placeholder="Observaciones..." data-save></textarea></td>
+        </tr>
+        <tr data-group="group" data-weight="0.25">
+          <td class="col-num">3</td>
+          <td class="col-crit">Funcionamiento de movilidad, mecánicas y menús</td>
+          <td class="col-desc">La movilidad, menús y mecánicas funcionan correctamente y de manera fluida.</td>
+          <td class="col-pct">25%</td>
+          <td class="col-nota"><input type="number" inputmode="decimal" class="nota-input" id="n_g3" min="0" max="5" step="0.1" placeholder="0.0" data-save /></td>
+          <td class="col-valor" id="v_g3">0.00</td>
+          <td class="col-obs"><textarea class="obs-input" id="o_g3" placeholder="Observaciones..." data-save></textarea></td>
+        </tr>
+        <tr data-group="group" data-weight="0.25">
+          <td class="col-num">4</td>
+          <td class="col-crit">Integración de Simulaciones</td>
+          <td class="col-desc">Las simulaciones están correctamente integradas dentro de un entorno coherente. Se puede interactuar con las simulaciones. Las simulaciones NO dependen de RigidBody y usan físicas realistas y matemáticamente correctas.</td>
+          <td class="col-pct">25%</td>
+          <td class="col-nota"><input type="number" inputmode="decimal" class="nota-input" id="n_g4" min="0" max="5" step="0.1" placeholder="0.0" data-save /></td>
+          <td class="col-valor" id="v_g4">0.00</td>
+          <td class="col-obs"><textarea class="obs-input" id="o_g4" placeholder="Observaciones..." data-save></textarea></td>
+        </tr>
+        <tr data-group="group" data-weight="0.10">
+          <td class="col-num">5</td>
+          <td class="col-crit">Trabajo colaborativo y presentación final</td>
+          <td class="col-desc">El grupo demuestra excelente organización, participación equitativa y presentación clara del proyecto.</td>
+          <td class="col-pct">10%</td>
+          <td class="col-nota"><input type="number" inputmode="decimal" class="nota-input" id="n_g5" min="0" max="5" step="0.1" placeholder="0.0" data-save /></td>
+          <td class="col-valor" id="v_g5">0.00</td>
+          <td class="col-obs"><textarea class="obs-input" id="o_g5" placeholder="Observaciones..." data-save></textarea></td>
+        </tr>
+        <tr class="subtotal-row">
+          <td colspan="3" style="text-align:right;">TOTAL PONDERADO GRUPAL:</td>
+          <td style="text-align:center;">100%</td>
+          <td style="text-align:center;">—</td>
+          <td style="text-align:center; font-family:var(--font-mono);" id="subGroup">0.00</td>
+          <td id="statusGroup" style="font-family:var(--font-mono); font-size:10.5px;">Pendiente de calificación</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <!-- Footer: Judges + Official Simulation Seal -->
+    <table class="footer-table" style="margin-bottom:0;">
+      <thead>
+        <tr>
+          <th>CALIFICADO POR</th>
+          <th>FIRMA Y SELLO DE LA SIMULACIÓN</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <div class="judges-grid">
+              <div class="judge-box">
+                <label>JURADO 1</label>
+                <input type="text" id="j_1" placeholder="Nombre / Firma" data-save />
+              </div>
+              <div class="judge-box">
+                <label>JURADO 2</label>
+                <input type="text" id="j_2" placeholder="Nombre / Firma" data-save />
+              </div>
+              <div class="judge-box">
+                <label>JURADO 3</label>
+                <input type="text" id="j_3" placeholder="Nombre / Firma" data-save />
+              </div>
+            </div>
+          </td>
+          <td class="signature-seal-cell">
+            <div class="seal-wrapper" id="simSeal">
+              <svg class="seal-svg" viewBox="0 0 140 140" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <path id="topArc" d="M 22,70 A 48,48 0 1,1 118,70" />
+                  <path id="botArc" d="M 118,74 A 48,48 0 1,1 22,74" />
+                </defs>
+                <circle cx="70" cy="70" r="64" fill="#f8fafc" stroke="#0b162c" stroke-width="3" />
+                <circle cx="70" cy="70" r="59" fill="none" stroke="#c98a1d" stroke-width="1.5" stroke-dasharray="3 2" />
+                <circle cx="70" cy="70" r="37" fill="#0b162c" stroke="#c98a1d" stroke-width="1.8" />
+                <text fill="#0b162c" font-family="Consolas, monospace" font-size="8.6" font-weight="bold" letter-spacing="1.1">
+                  <textPath href="#topArc" startOffset="50%" text-anchor="middle">SIMULADOR ALCUBIERRE</textPath>
+                </text>
+                <text fill="#15803d" font-family="Consolas, monospace" font-size="8" font-weight="bold" letter-spacing="0.9">
+                  <textPath href="#botArc" startOffset="50%" text-anchor="middle">0% RIGIDBODY · VERIFICADO</textPath>
+                </text>
+                <ellipse cx="70" cy="70" rx="26" ry="10" fill="none" stroke="#6cb4ff" stroke-width="1.4" transform="rotate(-24 70 70)" />
+                <ellipse cx="70" cy="70" rx="26" ry="10" fill="none" stroke="#f5cd79" stroke-width="1.2" transform="rotate(24 70 70)" />
+                <polygon points="70,48 77,74 70,69 63,74" fill="#ffffff" />
+                <circle cx="70" cy="83" r="2.6" fill="#4ade80" />
+                <text x="70" y="96" text-anchor="middle" fill="#f5cd79" font-family="Consolas, monospace" font-size="7.2" font-weight="bold">UNITY 6</text>
+              </svg>
+
+              <div class="seal-details">
+                <div class="seal-title">SELLO OFICIAL · SIMULACIÓN</div>
+                <div>✓ 5 Simulaciones Integradas</div>
+                <div>✓ 0% Dependencia RigidBody</div>
+                <div>✓ Teclado + Mando Xbox/PS</div>
+                <div>✓ Build Win64 Auditado</div>
+                <div class="sig-line">Firma Autorizada / Validación</div>
+              </div>
+            </div>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="verification-strip">
+      <span><strong>SIMULACIONES VERIFICADAS:</strong> [1] Kepler &amp; Atmósfera · [2] Cohetes Tsiolkovsky/Ackeret · [3] Relatividad (γ, Doppler) · [4] Alcubierre &amp; Casimir · [5] Schwarzschild &amp; Escudo Lorentz</span>
+      <span style="color:var(--sage); font-weight:700;">EJECUTABLE: SimuladorAlcubierre.exe</span>
+    </div>
+
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const STORAGE_KEY = 'alcubierre_rubrica_v2';
+    const fechaInput = document.getElementById('f_fecha');
+    const simSeal = document.getElementById('simSeal');
+    const toggleSealBtn = document.getElementById('toggleSealBtn');
+    const toastEl = document.getElementById('toast');
+    let sealActive = true;
+
+    if (!fechaInput.value) {
+      fechaInput.value = new Date().toISOString().split('T')[0];
+    }
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      setTimeout(() => toastEl.classList.remove('show'), 2800);
+    }
+
+    function applyGradeColor(el, score) {
+      el.classList.remove('pass', 'warn', 'fail');
+      if (score <= 0) return;
+      if (score >= 3.5) el.classList.add('pass');
+      else if (score >= 3.0) el.classList.add('warn');
+      else el.classList.add('fail');
+    }
+
+    function recalculate() {
+      let indivTotal = 0;
+      let groupTotal = 0;
+
+      document.querySelectorAll('tr[data-group="indiv"]').forEach((row, idx) => {
+        const w = Number(row.dataset.weight);
+        const inp = row.querySelector('.nota-input');
+        let val = parseFloat(inp.value);
+        if (isNaN(val)) val = 0;
+        if (val > 5) { val = 5; inp.value = '5.0'; }
+        if (val < 0) { val = 0; inp.value = '0.0'; }
+        const weighted = val * w;
+        indivTotal += weighted;
+        document.getElementById(`v_i${idx + 1}`).textContent = weighted.toFixed(2);
+      });
+
+      document.querySelectorAll('tr[data-group="group"]').forEach((row, idx) => {
+        const w = Number(row.dataset.weight);
+        const inp = row.querySelector('.nota-input');
+        let val = parseFloat(inp.value);
+        if (isNaN(val)) val = 0;
+        if (val > 5) { val = 5; inp.value = '5.0'; }
+        if (val < 0) { val = 0; inp.value = '0.0'; }
+        const weighted = val * w;
+        groupTotal += weighted;
+        document.getElementById(`v_g${idx + 1}`).textContent = weighted.toFixed(2);
+      });
+
+      const tIndEl = document.getElementById('totalIndividual');
+      const tGrpEl = document.getElementById('totalGrupal');
+      const mIndEl = document.getElementById('mTotalIndividual');
+      const mGrpEl = document.getElementById('mTotalGrupal');
+
+      tIndEl.textContent = indivTotal.toFixed(1);
+      tGrpEl.textContent = groupTotal.toFixed(1);
+      mIndEl.textContent = indivTotal.toFixed(1);
+      mGrpEl.textContent = groupTotal.toFixed(1);
+
+      applyGradeColor(tIndEl, indivTotal);
+      applyGradeColor(tGrpEl, groupTotal);
+
+      document.getElementById('subIndiv').textContent = indivTotal.toFixed(2);
+      document.getElementById('subGroup').textContent = groupTotal.toFixed(2);
+
+      document.getElementById('statusIndiv').textContent =
+        indivTotal === 0 ? 'Pendiente de calificación' : (indivTotal >= 3.0 ? 'APROBADO' : 'NO APROBADO');
+      document.getElementById('statusGroup').textContent =
+        groupTotal === 0 ? 'Pendiente de calificación' : (groupTotal >= 3.0 ? 'APROBADO' : 'NO APROBADO');
+
+      saveState();
+      return { indivTotal, groupTotal };
+    }
+
+    function toggleSeal() {
+      sealActive = !sealActive;
+      simSeal.classList.toggle('hidden', !sealActive);
+      toggleSealBtn.textContent = sealActive ? '✔ Sello Simulación: ACTIVO' : '○ Sello Simulación: OCULTO';
+      saveState();
+    }
+
+    function fillMaxDemo() {
+      document.querySelectorAll('.nota-input').forEach(inp => { inp.value = '5.0'; });
+      recalculate();
+      showToast('Notas de prueba 5.0 aplicadas.');
+    }
+
+    function clearForm() {
+      document.querySelectorAll('.nota-input').forEach(inp => { inp.value = ''; });
+      document.querySelectorAll('.obs-input').forEach(obs => { obs.value = ''; });
+      recalculate();
+      showToast('Notas limpiadas.');
+    }
+
+    function saveState() {
+      const data = { sealActive };
+      document.querySelectorAll('[data-save]').forEach(el => {
+        if (el.id) data[el.id] = el.value;
+      });
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch {}
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const data = JSON.parse(raw);
+        if (typeof data.sealActive === 'boolean') {
+          sealActive = data.sealActive;
+          simSeal.classList.toggle('hidden', !sealActive);
+          toggleSealBtn.textContent = sealActive ? '✔ Sello Simulación: ACTIVO' : '○ Sello Simulación: OCULTO';
+        }
+        document.querySelectorAll('[data-save]').forEach(el => {
+          if (el.id && data[el.id] !== undefined && data[el.id] !== '') {
+            el.value = data[el.id];
+          }
+        });
+      } catch {}
+    }
+
+    document.querySelectorAll('[data-save]').forEach(el => {
+      el.addEventListener('input', recalculate);
+      el.addEventListener('change', recalculate);
+    });
+
+    /* =====================================================================
+       DIRECT 100% OFFLINE PDF GENERATOR (WITH ALL FILLED DATA & SEAL)
+       Works identically on Desktop & Mobile browsers without internet!
+       ===================================================================== */
+    function wrapTextLines(ctx, text, maxW) {
+      const words = (text || '').split(/\s+/).filter(Boolean);
+      if (words.length === 0) return ['—'];
+      const lines = [];
+      let cur = '';
+      for (const w of words) {
+        const test = cur ? cur + ' ' + w : w;
+        if (ctx.measureText(test).width > maxW && cur) {
+          lines.push(cur);
+          cur = w;
+        } else {
+          cur = test;
+        }
+      }
+      if (cur) lines.push(cur);
+      return lines;
+    }
+
+    function drawCircularSeal(ctx, cx, cy, r) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-0.14);
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#0b162c';
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+      ctx.strokeStyle = '#c98a1d';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.arc(0, 0, r - 6, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = '#0b162c';
+      ctx.strokeStyle = '#c98a1d';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.56, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+      // Top & bottom curved labels
+      const drawArcText = (txt, radius, startAng, dir, col) => {
+        ctx.save();
+        ctx.fillStyle = col;
+        ctx.font = 'bold 11px Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const step = dir * 0.145;
+        const offset = startAng - (txt.length - 1) * step * 0.5;
+        for (let i = 0; i < txt.length; i++) {
+          const a = offset + i * step;
+          ctx.save();
+          ctx.rotate(a);
+          ctx.translate(0, -radius);
+          if (dir < 0) ctx.rotate(Math.PI);
+          ctx.fillText(txt[i], 0, 0);
+          ctx.restore();
+        }
+        ctx.restore();
+      };
+      drawArcText('SIMULADOR ALCUBIERRE', r - 14, 0, 1, '#0b162c');
+      drawArcText('0% RIGIDBODY VERIFICADO', r - 14, Math.PI, -1, '#15803d');
+
+      // Spacecraft icon & rings
+      ctx.strokeStyle = '#6cb4ff'; ctx.lineWidth = 1.8;
+      ctx.save(); ctx.rotate(-0.4);
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 0.38, r * 0.14, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+
+      ctx.strokeStyle = '#f5cd79'; ctx.lineWidth = 1.6;
+      ctx.save(); ctx.rotate(0.4);
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 0.38, r * 0.14, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.33); ctx.lineTo(9, 4); ctx.lineTo(0, -2); ctx.lineTo(-9, 4);
+      ctx.closePath(); ctx.fill();
+
+      ctx.fillStyle = '#4ade80';
+      ctx.beginPath(); ctx.arc(0, 14, 3.2, 0, Math.PI * 2); ctx.fill();
+
+      ctx.fillStyle = '#f5cd79';
+      ctx.font = 'bold 10px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('UNITY 6', 0, r * 0.42);
+
+      ctx.restore();
+    }
+
+    function exportDirectPDF() {
+      const { indivTotal, groupTotal } = recalculate();
+
+      // US Letter 2.5x DPI canvas (1530 x 1980 px) -> maps to 612 x 792 pt
+      const W = 1530, H = 1980;
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+
+      // White paper background
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, W, H);
+
+      const M = 56;
+      const CW = W - M * 2;
+      let y = 48;
+
+      // 1. Header Banner
+      ctx.fillStyle = '#0b162c';
+      ctx.fillRect(M, y, CW, 88);
+      ctx.fillStyle = '#c98a1d';
+      ctx.fillRect(M, y + 85, CW, 5);
+
+      ctx.fillStyle = '#f5cd79';
+      ctx.font = 'bold 15px Consolas, monospace';
+      ctx.fillText('EVALUACIÓN DE PROYECTO · ENTORNOS Y SIMULACIÓN', M + 20, y + 28);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 24px "Segoe UI", sans-serif';
+      ctx.fillText('Rúbrica Oficial — Simulador de Propulsión Espacial y Alcubierre', M + 20, y + 62);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#86efac';
+      ctx.font = 'bold 14px Consolas, monospace';
+      ctx.fillText('UNITY 6 · 0% RIGIDBODY', M + CW - 20, y + 34);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText('5 SIMULACIONES INTEGRADAS', M + CW - 20, y + 58);
+      ctx.textAlign = 'left';
+      y += 108;
+
+      // 2. Metadata & Final Scores Block
+      const scoreW = 470;
+      const metaW = CW - scoreW;
+      const lblW = 165;
+      const metaRows = [
+        ['NOMBRE:', document.getElementById('f_nombre').value || '—'],
+        ['GRUPO:', document.getElementById('f_grupo').value || '—'],
+        ['ASIGNATURA:', document.getElementById('f_asignatura').value || '—'],
+        ['FECHA:', document.getElementById('f_fecha').value || '—'],
+        ['TRABAJO:', document.getElementById('f_trabajo').value || '—']
+      ];
+      const metaH = 38;
+      metaRows.forEach((mr, idx) => {
+        const ry = y + idx * metaH;
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(M, ry, lblW, metaH);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(M + lblW, ry, metaW - lblW, metaH);
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(M, ry, lblW, metaH);
+        ctx.strokeRect(M + lblW, ry, metaW - lblW, metaH);
+
+        ctx.fillStyle = '#0b162c';
+        ctx.font = 'bold 14px "Segoe UI", sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(mr[0], M + lblW - 10, ry + 24);
+        ctx.textAlign = 'left';
+        ctx.font = '600 15px "Segoe UI", sans-serif';
+        const txt = mr[1].length > 52 ? mr[1].slice(0, 52) + '…' : mr[1];
+        ctx.fillText(txt, M + lblW + 12, ry + 24);
+      });
+
+      // Right Final Scores
+      const sx = M + metaW;
+      const halfSW = scoreW / 2;
+      ctx.fillStyle = '#0b162c';
+      ctx.fillRect(sx, y, halfSW, metaH);
+      ctx.fillRect(sx + halfSW, y, halfSW, metaH);
+      ctx.strokeRect(sx, y, halfSW, metaH);
+      ctx.strokeRect(sx + halfSW, y, halfSW, metaH);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 14px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('NOTA FINAL GRUPAL', sx + halfSW / 2, y + 24);
+      ctx.fillText('NOTA FINAL INDIVIDUAL', sx + halfSW * 1.5, y + 24);
+
+      const boxH = metaH * 4;
+      ctx.fillStyle = groupTotal >= 3.0 ? '#f0fdf4' : '#f8fafc';
+      ctx.fillRect(sx, y + metaH, halfSW, boxH);
+      ctx.fillStyle = indivTotal >= 3.0 ? '#f0fdf4' : '#f8fafc';
+      ctx.fillRect(sx + halfSW, y + metaH, halfSW, boxH);
+      ctx.strokeRect(sx, y + metaH, halfSW, boxH);
+      ctx.strokeRect(sx + halfSW, y + metaH, halfSW, boxH);
+
+      ctx.font = 'bold 54px Consolas, monospace';
+      ctx.fillStyle = groupTotal >= 3.5 ? '#15803d' : (groupTotal > 0 && groupTotal < 3.0 ? '#b91c1c' : '#0b162c');
+      ctx.fillText(groupTotal.toFixed(1), sx + halfSW / 2, y + metaH + 94);
+      ctx.fillStyle = indivTotal >= 3.5 ? '#15803d' : (indivTotal > 0 && indivTotal < 3.0 ? '#b91c1c' : '#0b162c');
+      ctx.fillText(indivTotal.toFixed(1), sx + halfSW * 1.5, y + metaH + 94);
+      ctx.textAlign = 'left';
+
+      y += metaRows.length * metaH + 22;
+
+      // Helper to render Rubric Section Table
+      function renderRubricSection(sectionName, tableId, totalScore) {
+        const colW = [52, 235, 510, 74, 96, 96, CW - (52 + 235 + 510 + 74 + 96 + 96)];
+        const headers = [sectionName, '', '', '%', 'NOTA', 'VALOR', 'OBSERVACIONES'];
+
+        // Header Row
+        const hdrH = 38;
+        let cx = M;
+        ctx.fillStyle = '#0b162c';
+        ctx.fillRect(M, y, colW[0] + colW[1] + colW[2], hdrH);
+        ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1.6;
+        ctx.strokeRect(M, y, colW[0] + colW[1] + colW[2], hdrH);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 16px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(sectionName, M + (colW[0] + colW[1] + colW[2]) / 2, y + 25);
+
+        cx = M + colW[0] + colW[1] + colW[2];
+        for (let k = 3; k < 7; k++) {
+          ctx.fillStyle = '#f1f5f9';
+          ctx.fillRect(cx, y, colW[k], hdrH);
+          ctx.strokeRect(cx, y, colW[k], hdrH);
+          ctx.fillStyle = '#0b162c';
+          ctx.font = 'bold 14px "Segoe UI", sans-serif';
+          ctx.fillText(headers[k], cx + colW[k] / 2, y + 24);
+          cx += colW[k];
+        }
+        ctx.textAlign = 'left';
+        y += hdrH;
+
+        const rows = Array.from(document.querySelectorAll(`#${tableId} tbody tr[data-weight]`));
+        rows.forEach(tr => {
+          const num = tr.querySelector('.col-num').textContent.trim();
+          const crit = tr.querySelector('.col-crit').textContent.trim();
+          const desc = tr.querySelector('.col-desc').textContent.trim();
+          const pct = tr.querySelector('.col-pct').textContent.trim();
+          const notaRaw = tr.querySelector('.nota-input').value;
+          const nota = notaRaw ? parseFloat(notaRaw).toFixed(1) : '0.0';
+          const val = tr.querySelector('.col-valor').textContent.trim();
+          const obs = tr.querySelector('.obs-input').value.trim() || '—';
+
+          ctx.font = '14px "Segoe UI", sans-serif';
+          const descLines = wrapTextLines(ctx, desc, colW[2] - 20);
+          ctx.font = 'bold 14px "Segoe UI", sans-serif';
+          const critLines = wrapTextLines(ctx, crit, colW[1] - 18);
+          ctx.font = '13.5px "Segoe UI", sans-serif';
+          const obsLines = wrapTextLines(ctx, obs, colW[6] - 18);
+
+          const maxLines = Math.max(descLines.length, critLines.length, obsLines.length, 2);
+          const rowH = Math.max(58, maxLines * 20 + 20);
+
+          const xPos = [M];
+          for (let k = 0; k < 6; k++) xPos.push(xPos[k] + colW[k]);
+
+          colW.forEach((cw, k) => {
+            ctx.fillStyle = k === 4 ? '#fffdf5' : (k === 5 ? '#f8fafc' : '#ffffff');
+            ctx.fillRect(xPos[k], y, cw, rowH);
+            ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1.4;
+            ctx.strokeRect(xPos[k], y, cw, rowH);
+          });
+
+          // Num, Pct, Nota, Valor centered
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#0b162c';
+          ctx.font = 'bold 16px "Segoe UI", sans-serif';
+          ctx.fillText(num, xPos[0] + colW[0] / 2, y + rowH / 2 + 5);
+
+          ctx.font = 'bold 15px Consolas, monospace';
+          ctx.fillText(pct, xPos[3] + colW[3] / 2, y + rowH / 2 + 5);
+          ctx.font = 'bold 18px Consolas, monospace';
+          ctx.fillText(nota, xPos[4] + colW[4] / 2, y + rowH / 2 + 6);
+          ctx.font = 'bold 16px Consolas, monospace';
+          ctx.fillText(val, xPos[5] + colW[5] / 2, y + rowH / 2 + 5);
+
+          // Left-aligned text blocks
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#0b162c';
+          ctx.font = 'bold 14px "Segoe UI", sans-serif';
+          critLines.forEach((ln, li) => ctx.fillText(ln, xPos[1] + 9, y + 23 + li * 19));
+
+          ctx.fillStyle = '#1e293b';
+          ctx.font = '14px "Segoe UI", sans-serif';
+          descLines.forEach((ln, li) => ctx.fillText(ln, xPos[2] + 10, y + 23 + li * 19));
+
+          ctx.fillStyle = '#334155';
+          ctx.font = '13.5px "Segoe UI", sans-serif';
+          obsLines.forEach((ln, li) => ctx.fillText(ln, xPos[6] + 9, y + 23 + li * 19));
+
+          y += rowH;
+        });
+
+        // Subtotal Row
+        const subH = 34;
+        ctx.fillStyle = '#eef2f7';
+        ctx.fillRect(M, y, CW, subH);
+        ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1.5;
+        ctx.strokeRect(M, y, CW, subH);
+        ctx.fillStyle = '#0b162c';
+        ctx.font = 'bold 14px "Segoe UI", sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(`TOTAL PONDERADO (${sectionName}):`, M + colW[0] + colW[1] + colW[2] - 12, y + 22);
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 15px Consolas, monospace';
+        ctx.fillText('100%', M + colW[0] + colW[1] + colW[2] + colW[3] / 2, y + 22);
+        ctx.fillText(totalScore.toFixed(2), M + colW[0] + colW[1] + colW[2] + colW[3] + colW[4] + colW[5] / 2, y + 22);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = totalScore >= 3.0 ? '#15803d' : '#475569';
+        ctx.fillText(totalScore === 0 ? 'Pendiente' : (totalScore >= 3.0 ? 'APROBADO' : 'NO APROBADO'),
+          M + colW[0] + colW[1] + colW[2] + colW[3] + colW[4] + colW[5] + 12, y + 22);
+        y += subH + 18;
+      }
+
+      renderRubricSection('DATOS INDIVIDUALES', 'indivTable', indivTotal);
+      renderRubricSection('DATOS GRUPALES', 'groupTable', groupTotal);
+
+      // 3. Footer Judges & Official Seal Block
+      const sealBoxW = 470;
+      const judgeBoxW = CW - sealBoxW;
+      const footHdrH = 34;
+      const footBodyH = Math.min(185, H - y - 78);
+
+      ctx.fillStyle = '#0b162c';
+      ctx.fillRect(M, y, judgeBoxW, footHdrH);
+      ctx.fillRect(M + judgeBoxW, y, sealBoxW, footHdrH);
+      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1.6;
+      ctx.strokeRect(M, y, judgeBoxW, footHdrH);
+      ctx.strokeRect(M + judgeBoxW, y, sealBoxW, footHdrH);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 14px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('CALIFICADO POR', M + judgeBoxW / 2, y + 22);
+      ctx.fillText('FIRMA Y SELLO DE LA SIMULACIÓN', M + judgeBoxW + sealBoxW / 2, y + 22);
+
+      y += footHdrH;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(M, y, judgeBoxW, footBodyH);
+      ctx.fillStyle = '#fcfdff';
+      ctx.fillRect(M + judgeBoxW, y, sealBoxW, footBodyH);
+      ctx.strokeRect(M, y, judgeBoxW, footBodyH);
+      ctx.strokeRect(M + judgeBoxW, y, sealBoxW, footBodyH);
+
+      // 3 Judges boxes
+      const jPad = 18;
+      const jEachW = (judgeBoxW - jPad * 4) / 3;
+      ['j_1', 'j_2', 'j_3'].forEach((jid, idx) => {
+        const jx = M + jPad + idx * (jEachW + jPad);
+        const jy = y + 26;
+        ctx.strokeStyle = '#cbd5e1'; ctx.setLineDash([4, 3]);
+        ctx.strokeRect(jx, jy, jEachW, footBodyH - 52);
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = '#475569';
+        ctx.font = 'bold 12px Consolas, monospace';
+        ctx.fillText(`JURADO ${idx + 1}`, jx + jEachW / 2, jy + 26);
+
+        ctx.strokeStyle = '#64748b';
+        ctx.beginPath(); ctx.moveTo(jx + 16, jy + 82); ctx.lineTo(jx + jEachW - 16, jy + 82); ctx.stroke();
+
+        const jVal = document.getElementById(jid).value.trim() || 'Nombre / Firma';
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '600 14px "Segoe UI", sans-serif';
+        ctx.fillText(jVal, jx + jEachW / 2, jy + 72);
+      });
+
+      // Official Simulation Seal inside footer
+      if (sealActive) {
+        drawCircularSeal(ctx, M + judgeBoxW + 100, y + footBodyH / 2, 68);
+        ctx.textAlign = 'left';
+        const tx = M + judgeBoxW + 188;
+        ctx.fillStyle = '#0f3d2e';
+        ctx.font = 'bold 14px Consolas, monospace';
+        ctx.fillText('SELLO OFICIAL · SIMULACIÓN', tx, y + 38);
+        ctx.fillStyle = '#0b162c';
+        ctx.font = '13px Consolas, monospace';
+        ctx.fillText('✓ 5 Simulaciones Integradas', tx, y + 64);
+        ctx.fillText('✓ 0% Dependencia RigidBody', tx, y + 86);
+        ctx.fillText('✓ Teclado + Mando Xbox/PS', tx, y + 108);
+        ctx.fillText('✓ Build Win64 Auditado', tx, y + 130);
+      } else {
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#64748b';
+        ctx.font = '14px Consolas, monospace';
+        ctx.fillText('Espacio para Firma Autorizada', M + judgeBoxW + sealBoxW / 2, y + footBodyH / 2);
+      }
+
+      y += footBodyH + 14;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#15803d';
+      ctx.font = 'bold 12.5px Consolas, monospace';
+      ctx.fillText('SIMULADOR ALCUBIERRE · DOCUMENTO GENERADO CON CALIFICACIONES REGISTRADAS', M, Math.min(H - 22, y + 12));
+
+      // Encode Canvas JPEG into Binary PDF 1.4 Blob (exact xref byte offsets)
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
+      const b64 = dataUrl.split(',')[1];
+      const binStr = atob(b64);
+      const jpgBytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) jpgBytes[i] = binStr.charCodeAt(i);
+
+      const enc = new TextEncoder();
+      const chunks = [];
+      let byteLen = 0;
+      const pushStr = s => { const b = enc.encode(s); chunks.push(b); byteLen += b.length; };
+      const pushBytes = b => { chunks.push(b); byteLen += b.length; };
+
+      const contentStr = `q\n612 0 0 792 0 0 cm\n/Im0 Do\nQ\n`;
+      const offsets = [0];
+
+      pushStr('%PDF-1.4\n');
+      pushBytes(new Uint8Array([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+
+      offsets.push(byteLen);
+      pushStr('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+
+      offsets.push(byteLen);
+      pushStr('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+
+      offsets.push(byteLen);
+      pushStr('3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n');
+
+      offsets.push(byteLen);
+      pushStr(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpgBytes.length} >>\nstream\n`);
+      pushBytes(jpgBytes);
+      pushStr('\nendstream\nendobj\n');
+
+      offsets.push(byteLen);
+      pushStr(`5 0 obj\n<< /Length ${contentStr.length} >>\nstream\n${contentStr}endstream\nendobj\n`);
+
+      const xrefStart = byteLen;
+      pushStr(`xref\n0 ${offsets.length}\n0000000000 65535 f \n`);
+      for (let i = 1; i < offsets.length; i++) {
+        pushStr(String(offsets[i]).padStart(10, '0') + ' 00000 n \n');
+      }
+      pushStr(`trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`);
+
+      const pdfBlob = new Blob(chunks, { type: 'application/pdf' });
+      const rawName = (document.getElementById('f_nombre').value || 'Evaluacion').trim().replace(/[^a-zA-Z0-9_-]+/g, '_');
+      const fileName = `Rubrica_Alcubierre_${rawName}.pdf`;
+
+      const url = URL.createObjectURL(pdfBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+
+      showToast(`PDF descargado: ${fileName}`);
+    }
+
+    loadState();
+    recalculate();
+  </script>
+</body>
+</html>
