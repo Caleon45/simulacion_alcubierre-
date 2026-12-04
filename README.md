@@ -1,51 +1,24 @@
-# Simulación Alcubierre (Unity)
+# Simulador de Propulsión Espacial y Métrica de Alcubierre
 
-Proyecto configurado para la asignatura **Entornos y Simulación**.
+Proyecto desarrollado en **Unity 6 (`6000.3.24f1`)** con **5 simulaciones físicas integradas** (100% física analítica y cinemática propia, **sin dependencias de `RigidBody`**).
 
-## 📁 Estructura del Proyecto Unity
-```
-FINAL/
-├── Assets/                    # Recursos, escenas y código de Unity
-│   ├── Scripts/               # Código C# de la simulación
-│   │   ├── Alcubierre.Scripts.asmdef  # Assembly Definition
-│   │   ├── SimulationManager.cs       # Controlador principal (Start, Update, Simulate, DrawView)
-│   │   └── SimulationEntity.cs        # Clase base para entidades/agentes
-│   ├── Scenes/                # Escenas del proyecto (SampleScene.unity ya configurada)
-│   ├── Prefabs/               # Prefabs de agentes y entorno
-│   ├── Materials/             # Materiales visuales
-│   ├── Settings/              # Configuración URP y de renderizado
-│   └── UI/                    # Elementos de interfaz gráfica
-├── Packages/
-│   ├── manifest.json          # Dependencias y paquetes de Unity
-│   └── packages-lock.json     # Árbol de paquetes resuelto
-├── ProjectSettings/
-│   ├── ProjectVersion.txt     # Versión de Unity (6000.3.24f1)
-│   └── ProjectSettings.asset  # Configuración global del proyecto (Nombre: Alcubierre)
-├── contexto/                  # Carpeta de investigación teórica, física y matemática (Intacta)
-│   ├── 01_curvatura_espaciotiempo/
-│   ├── 02_propulsion_antimateria/
-│   ├── 03_propulsion_quimica_convencional/
-│   └── propuestas_de_propulsion.md
-├── Abrir_en_Unity.bat         # Lanzador directo para abrir con Unity 6
-└── README.md
-```
+## Estructura del Repositorio
 
-## ⚙️ Reglas de la Plantilla (Rúbrica de Clase)
-El script [SimulationManager.cs](Assets/Scripts/SimulationManager.cs) implementa estrictamente los 4 pilares solicitados:
-1. **`Start()`**: Define las condiciones iniciales, inicializa variables de ejecución y dibuja el ecosistema inicial.
-2. **`Update()`**: Controla el temporizador de simulación (`secondsPerDay`) y ejecuta cada ciclo.
-3. **`Simulate()`**: Aplica las reglas matemáticas y lógicas de evolución del sistema.
-4. **`DrawView()`**: Representa visualmente en el Game View el estado en tiempo real.
-5. **Visualización y Consola**: Reporta los cambios día a día tanto en la consola de Unity (`Debug.Log`) como en pantalla mediante interfaz gráfica (`OnGUI`).
+- **`Ejecutable_Win64/`** — Ejecutable compilado para Windows 64-bit (`SimuladorAlcubierre.exe`).
+- **`Analisis_Matematico_y_Fisico_Simulador_Alcubierre.docx` / `.pdf`** — Documentación científica estructurada en **Modelo Conceptual, Modelo Matemático y Modelo de Variables**.
+- **`Presentacion/`** — Presentación web interactiva (`index.html`, 13 diapositivas con visor 3D y 5 laboratorios matemáticos animados en vivo).
+- **`Assets/`**, **`Packages/`**, **`ProjectSettings/`** — Código fuente C#, shaders propios (`ProceduralPlanet`, `BlackHoleAccretion`) y configuración de Unity.
+- **`contexto/`** — Referencias teóricas base del proyecto.
 
-## 🚀 Cómo Abrir y Ejecutar el Proyecto
-### Opción 1: Directo con el lanzador (Recomendado)
-- Haz doble clic en el archivo [Abrir_en_Unity.bat](file:///i:/Mi%20unidad/CAMILO%20DRIVE/simulacion/FINAL/Abrir_en_Unity.bat). Se abrirá directamente en Unity Editor 6000.3.24f1.
+## Ejecución Rápida
 
-### Opción 2: Desde Unity Hub
-1. Abre **Unity Hub**.
-2. Haz clic en **Add** (o *Add project from disk*).
-3. Selecciona esta carpeta: `FINAL`.
-4. El proyecto aparecerá en la lista con el nombre **Alcubierre** y versión **6000.3.24f1**.
-5. Ábrelo. La escena [SampleScene.unity](Assets/Scenes/SampleScene.unity) ya tiene el GameObject `SimulationManager` listo.
-6. Presiona **Play ▶️** para ver la simulación ejecutándose en tiempo real.
+1. **Simulador (.exe):** descarga el repositorio y ejecuta `Ejecutable_Win64/SimuladorAlcubierre.exe`.
+2. **Presentación:** abre `Presentacion/index.html` en cualquier navegador (funciona sin conexión).
+3. **Documentación Matemática:** abre `Analisis_Matematico_y_Fisico_Simulador_Alcubierre.pdf` o `.docx` desde la raíz.
+
+## Controles (Teclado/Ratón y Mando Xbox / PlayStation)
+
+- **Movimiento interior / EVA:** `WASD` o **Stick Izquierdo** (`RB`/`LB` para subir/bajar en EVA).
+- **Cámara libre 3D:** arrastrar clic derecho o **Stick Derecho**.
+- **Puntero virtual en mando ("puntico"):** gatillo **`LT` / `L2`** para activar o desactivar; **`A`/`✕` o `RT`/`R2`** para clic.
+- **Accesos:** `F` o `Y`/`△` (salir/entrar nave) · `V` o `X`/`□` (Cabina 3D ↔ Mapa 2D) · `P` (Piloto Automático) · `Espacio` (Pausa) · `R` (Reiniciar en Tierra).
